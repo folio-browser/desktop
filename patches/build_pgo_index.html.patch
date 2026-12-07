@@ -5,7 +5,7 @@
      new Item(
        "http://localhost:8000/index.html?startAutomatically=true",
 -      extendedTimeout,
-+      6 * 60 * 1000, // Folio: full 10 iterations on the slow instrumented build (2 min cut it short)
++      extendedTimeout, // Folio 2026-12-06: back to Mozilla default 2 min (6 min grew the training browser to 8+ GB, builds OOM-killed)
        "benchmark"
      ),
      new Item(

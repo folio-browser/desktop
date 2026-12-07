@@ -11,7 +11,7 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3941,241 @@
+@@ -3941,3 +3941,305 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -79,8 +79,12 @@
 +pref("media.gmp-gmpopenh264.enabled", false);                  // codec downloads
 +pref("media.gmp-manager.url", "data:text/plain,");
 +pref("media.gmp-manager.updateEnabled", false);         // the url above alone still let a fresh profile download OpenH264 (Cisco) + Widevine (Google), audit 2026-11-26
-+pref("media.eme.enabled", false);                              // DRM: no streaming, as asked
-+pref("media.gmp-widevinecdm.enabled", false);
++// DRM, ask first (2026-11-27, Sammy said yes): off until a site needs it. Firefox's own "Enable DRM" bar (or Settings >
++// Privacy and security) turns media.eme.enabled on; only then does folio-privacy.js (FolioDRM) let the plugin downloader
++// run, and it fetches Google's Widevine only: Cisco's OpenH264 stays hidden. Off again = the downloader is blocked again.
++pref("media.eme.enabled", false);
++pref("media.gmp-widevinecdm.enabled", true);                   // hidden while DRM is off, so nothing is fetched
++pref("media.gmp-gmpopenh264.visible", false);                  // never fetched, DRM or not
 +pref("network.prefetch-next", false);
 +pref("network.dns.disablePrefetch", true);
 +pref("browser.places.speculativeConnect.enabled", false);
@@ -105,6 +109,7 @@
 +pref("browser.newtabpage.activity-stream.widgets.lists.enabled", false);
 +pref("browser.newtabpage.activity-stream.widgets.focusTimer.enabled", false);
 +pref("folio.sidebar.hidden", false);
++pref("folio.island", false); // Island layout: the top bar becomes a floating pill (sidebar stays)
 +pref("folio.hide.sidebartools", true);
 +pref("browser.download.useDownloadDir", false);  // ask where to save files by default
 +pref("browser.newtab.url", "about:folio-newtab");  // Folio's own new tab page
@@ -115,10 +120,15 @@
 +// Folio: address bar / new tab search suggestions come from the engine the user picked; allow a slow connection (default 500 ms drops them).
 +pref("browser.search.suggest.timeout", 3000);
 +
-+// Folio: See-through window (Zen-style). Off by default; Settings > Look and Feel turns it on.
-+pref("folio.seethrough", false);
-+pref("folio.seethrough.sidebar", 30);  // window tint opacity, percent
-+pref("folio.seethrough.page", 62);     // page card total opacity, percent (never below the sidebar's)
++// Folio: See-through window (Zen-style). ON by default with Sammy's tuned look (2026-11-28: "every user sees it perfect
++// immediately"). folio-seethrough.js turns it off by itself where the OS cannot blur behind the window (Windows with
++// "Transparency effects" off, or older than Windows 11), so nobody gets a broken half-transparent window.
++pref("folio.seethrough", true);
++pref("folio.seethrough.active", false);  // effective state, set by folio-seethrough.js (switch AND the OS can blur)
++pref("folio.seethrough.sidebar", 15);  // window tint opacity, percent
++pref("folio.seethrough.page", 15);     // page card total opacity, percent (never below the sidebar's)
++// Lets chrome code read Windows' "Transparency effects" switch (prefers-reduced-transparency).
++pref("layout.css.prefers-reduced-transparency.enabled", true);
 +pref("folio.seethrough.accent", true); // tint with the space color
 +pref("folio.seethrough.material", "acrylic");  // Windows only: acrylic (true blur) or mica
 +
@@ -166,6 +176,8 @@
 +pref("browser.safebrowsing.phishing.enabled", false);
 +pref("browser.safebrowsing.downloads.enabled", false);
 +pref("browser.safebrowsing.blockedURIs.enabled", false);
++// ...so Firefox's settings must not nag about it ("Dangerous and deceptive content is not blocked", 2026-11-27).
++pref("browser.preferences.config_warning.warningSafeBrowsing.dismissed", true);
 +pref("browser.search.update", false);                               // engines come from policies.json, not from Mozilla
 +pref("extensions.systemAddon.update.enabled", false);               // Folio has no system add-ons to update
 +pref("extensions.getAddons.cache.enabled", false);                  // would send your add-on ids to Mozilla for details
@@ -173,6 +185,34 @@
 +// "Security updates" (Settings > Privacy and security): certificate revocation, add-on blocklist, tracker lists, from Mozilla.
 +// Folio downloads the lists and sends nothing about you but your IP address. Read by services/settings/Utils.sys.mjs and RemoteSettingsClient.
 +pref("folio.safety.updates", true);
++// Folio updates (Settings > Privacy and security): once a day, folio-browser.github.io/update/release/<system>/update.xml.
++// Off = no automatic checks (toolkit/mozapps/update/UpdateService.sys.mjs, getUpdateURL).
++pref("folio.updates.check", true);
++// Typing sounds (Settings > Look and Feel), off by default: folio-typing.js + FolioTyping actor.
++pref("folio.typing.enabled", false);
++pref("folio.typing.volume", 40);
++pref("folio.typing.pack", "oreo");
++// Background music (Settings > Sounds, sidebar sound button), off by default: folio-music.js.
++pref("folio.music.enabled", false);
++pref("folio.music.volume", 35);
++pref("folio.music.track", "shuffle");
++pref("folio.music.user", "[]");
++pref("folio.music.edits", "{}");
++pref("folio.sounds.master", 100);
++// Tab Islands (Settings > Tab Management): links opened from a page join it in a folder. folio-sidebar.js islandFor.
++pref("folio.tabs.islands", false);
++// Wallpaper glass (Settings > Look and Feel, wallpaper mode only): tint strength % of the computed readability tint, blur px.
++pref("folio.wallpaper.tint", 90);
++pref("folio.wallpaper.blur", 36);
++// "Let Claude control Folio" (Settings > Privacy and security > AI assistants), off by default. On = at the next start
++// Marionette (port 2828) + WebDriver BiDi (port 9222) run on this computer only, for Mozilla's firefox-mcp
++// (Claude Code / Claude Desktop). remote/components/{Marionette,RemoteAgent}.sys.mjs read it.
++pref("folio.ai.control", false);
++// While Claude control is on, websites are NOT told the browser is automated (navigator.webdriver stays false):
++// otherwise Cloudflare's human check loops forever. dom/base/Navigator.cpp reads it. false = Firefox's behaviour.
++pref("folio.ai.hideWebdriver", true);
++// Never apply Firefox's automation "recommended" test prefs to a real session (they change browser behaviour).
++pref("remote.prefs.recommended", false);
 +
 +// Folio: hibernation (tabs nobody looks at are put to sleep) and the memory card on tab hover.
 +pref("folio.hibernate.enabled", true);
@@ -202,6 +242,8 @@
 +// ---- Folio: declutter (night shift 2026-11-24). Menus show only what a person uses; nothing that phones a third party by itself. ----
 +pref("browser.ml.chat.menu", false);                 // "Ask an AI Chatbot" in the right-click menu
 +pref("browser.ml.chat.page", false);
++pref("browser.ml.chat.sidebar", false);           // no AI chatbot sidebar (Sammy 2026-12-04)
++pref("browser.ml.linkPreview.enabled", false);    // Firefox hold-a-link AI card; Folio has its own Alt+click peek (Sammy 2026-12-04)
 +pref("browser.ml.chat.shortcuts", false);            // chatbot bubble on text selection
 +pref("browser.mini-window.enabled", false);          // "Move Section to Mini Window" (beta)
 +pref("ui.new-webcompat-reporter.enabled", false);    // "Report Broken Site" sends reports to Mozilla
@@ -239,8 +281,19 @@
 +
 +// Folio's built-in ad blocker (FolioBlocker.sys.mjs, 2026-11-24): uBlock's default lists fed to Firefox's own
 +// native filter engine (content classifier). Off until it also hides ad boxes and handles YouTube (uBlock covers those).
-+pref("folio.blocker.enabled", false);
++pref("folio.blocker.enabled", true);   // on by default since 2026-11-27 (replaces the bundled uBlock)
 +pref("folio.blocker.updateDays", 4);
++// 2026-12-05: hide cookie-consent popups (EasyList Cookie Notices + uBlock's cookie list, cosmetic/scriptlet rules in the
++// same engine). Hides the popup and declines optional cookies where the list knows how; never deletes cookies, so sign-ins stay.
++pref("folio.blocker.cookieNotices", true);
++// 2026-12-05: block adult sites (oisd nsfw-small, ~17k domains). ON by default (Sammy). Checked only on page/frame loads.
++// Turning it off is delayed 24 hours (folio.blocker.adultOffAt = when, unix seconds; 0 = nothing pending) so a moment's
++// temptation passes first; turning it on is immediate.
++pref("folio.blocker.adult", true);
++pref("folio.blocker.adultOffAt", 0);
++// 2026-12-05: the window's accent as JSON (written by folio-sidebar.js). A default is required so Firefox shares it with
++// website processes (it hides string prefs that have no default there): the error page's F reads it.
++pref("folio.ui.palette", "");
 +
 +// Sidebar on the right side of the window (Zen layout). 2026-11-25
 +pref("folio.sidebar.right", false);
@@ -253,3 +306,14 @@
 +// Shift + scroll switches spaces (folio-zen.js), so it no longer scrolls pages sideways.
 +pref("mousewheel.with_shift.action", 0);
 +
++
++
++// Folio (2026-12-02, RAM/CPU + privacy): Firefox's in-product message feeds (feature recommendations, promo message
++// groups, Nimbus messaging experiments) fetched Mozilla remote-settings collections every hour and kept their message
++// sets in the main process. Folio shows none of these Firefox messages. Local onboarding provider untouched.
++pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "{\"id\":\"message-groups\",\"enabled\":false,\"type\":\"remote-settings\",\"collection\":\"message-groups\",\"updateCycleInMs\":3600000}");
++pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "{\"id\":\"cfr\",\"enabled\":false,\"type\":\"remote-settings\",\"collection\":\"cfr\",\"updateCycleInMs\":3600000}");
++pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "{\"id\":\"messaging-experiments\",\"enabled\":false,\"type\":\"remote-experiments\",\"updateCycleInMs\":3600000}");
++pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
++pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
++pref("browser.contentblocking.cfr-milestone.enabled", false);

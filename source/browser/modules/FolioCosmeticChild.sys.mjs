@@ -45,26 +45,36 @@ export class FolioCosmeticChild extends JSWindowActorChild {
     const url = this.document.documentURI;
     const key = url.split(/[?#]/)[0];
     const hit = cache.get(key);
+    let first = null;
     if (hit) {
-      this.apply(hit);
+      first = this.apply(hit);
       this._ready = Promise.resolve(hit);
     }
     const fresh = this.sendQuery("get", { url }).then(res => {
       res = res || null;
       if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
       if (res) cache.set(key, res); else cache.delete(key);
-      if (!hit) this.apply(res);
+      if (!hit) first = this.apply(res);
       return (this._res = res);
     }, () => (this._res = hit || null));
     if (!hit) this._ready = fresh;
     this._res = hit || null;
+    // Hold the page's parser until its scriptlets have run, so they always beat the page's own scripts, also on the
+    // first visit (2026-11-27: YouTube's adblock detector ran before the fixes on a cold visit). Same API and pattern
+    // as Firefox's document_start content scripts (ExtensionContent.sys.mjs). Nothing to run = no wait beyond the query.
+    try {
+      const gate = (hit ? Promise.resolve() : fresh).then(() => first).catch(() => {});
+      if (!first || !first.done) this.document.blockParsing(gate, { blockScriptCreated: false });
+    } catch (e) {}
     return this._ready;
   }
 
+  // Returns a promise that settles once the page's scriptlets have run (done=true when that was immediate).
   apply(res) {
-    if (!res) return;
-    if (res.script) this.injectScript(res.script);
+    if (!res) return Object.assign(Promise.resolve(), { done: true });
     if (res.hide) this.addSheet(res.hide.split("\n"));
+    if (!res.script) return Object.assign(Promise.resolve(), { done: true });
+    return this.injectScript(res.script);
   }
 
   // Phase 3: scriptlets (YouTube / anti-adblock fixes) run in the page's own JS world, like uBlock's.
@@ -73,8 +83,12 @@ export class FolioCosmeticChild extends JSWindowActorChild {
   // this used evalInWindow, which no longer exists: scriptlets never ran at all.) Compiling is async, so it happens
   // once per content process per script; later page loads run it synchronously at document start.
   injectScript(code) {
-    if (this._injected) return;
+    if (this._injected) return Object.assign(Promise.resolve(), { done: true });
     this._injected = true;
+    // uBlock's scriptlets expect `scriptletGlobals` (uBlock defines it before its bundle; adblock-rust does not). Without it
+    // the FIRST scriptlet of every page threw and was skipped: scripts come in random order, so about 1 YouTube load in 8-10
+    // kept one of its ad fields (found 2026-12-04). The function scope also keeps scriptlet names out of the page's globals.
+    code = "(function(){const scriptletGlobals={};\n" + code + "\n})();";
     const run = script => {
       const win = this.contentWindow;
       if (!win || this.document?.documentURI !== this._url) return;
@@ -82,7 +96,7 @@ export class FolioCosmeticChild extends JSWindowActorChild {
     };
     this._url = this.document?.documentURI;
     const ready = compiled.get(code);
-    if (ready) { run(ready); return; }
+    if (ready) { run(ready); return Object.assign(Promise.resolve(), { done: true }); }
     let pending = compiling.get(code);
     if (!pending) {
       pending = ChromeUtils.compileScript("data:text/javascript;charset=utf-8," + encodeURIComponent(code),
@@ -94,7 +108,7 @@ export class FolioCosmeticChild extends JSWindowActorChild {
       }, () => { compiling.delete(code); return null; });
       compiling.set(code, pending);
     }
-    pending.then(script => script && run(script));
+    return pending.then(script => { if (script) run(script); });
   }
 
   async scan() {

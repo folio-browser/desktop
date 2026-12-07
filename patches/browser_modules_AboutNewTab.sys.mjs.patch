@@ -11,7 +11,23 @@
  
    /**
     * init - Initializes an instance of Activity Stream if one doesn't exist already.
-@@ -137,7 +137,7 @@
+@@ -103,7 +103,14 @@
+     }
+ 
+     // More initialization happens here
+-    this.toggleActivityStream(true);
++    // Folio (2026-12-02): Folio never shows Firefox's new tab (about:folio-newtab is the only one), so Activity
++    // Stream (top sites, stories, weather, messaging feeds, ranking workers) is not started: it only cost memory and
++    // CPU in the main process. folio.activitystream.enabled=true brings it back.
++    if (Services.prefs.getBoolPref("folio.activitystream.enabled", false)) {
++      this.toggleActivityStream(true);
++    } else {
++      this._activityStreamResolver?.();
++    }
+     this.initialized = true;
+ 
+     Services.obs.addObserver(
+@@ -137,7 +144,7 @@
        this._activityStreamEnabled = false;
      }
  
@@ -20,7 +36,7 @@
      return true;
    },
  
-@@ -170,9 +170,9 @@
+@@ -170,9 +177,9 @@
    },
  
    resetNewTabURL() {
@@ -33,3 +49,16 @@
      this.notifyChange();
    },
  
+@@ -184,6 +191,12 @@
+    * onBrowserReady - Continues the initialization of Activity Stream after browser is ready.
+    */
+   async onBrowserReady() {
++    // Folio (2026-12-03): the startup observer calls this whether or not init() enabled Activity Stream, so the
++    // 2026-12-02 "not started" change alone did nothing (its feeds and ranking worker still ran). Stop here too.
++    if (!Services.prefs.getBoolPref("folio.activitystream.enabled", false)) {
++      this._activityStreamResolver?.();
++      return;
++    }
+     if (this.activityStream && this.activityStream.initialized) {
+       return;
+     }

@@ -44,7 +44,7 @@
      if (where == "current") {
 --- a/browser/app/distribution/moz.build
 +++ b/browser/app/distribution/moz.build
-@@ -8,3 +8,13 @@
+@@ -8,3 +8,11 @@
      FINAL_TARGET_FILES.distribution += [
          "distribution.ini",
      ]
@@ -54,10 +54,8 @@
 +]
 +
 +
-+# Folio: uBlock Origin comes with the browser (installed on first run; a user who removes it is not given it back).
-+FINAL_TARGET_FILES.distribution.extensions += [
-+    "extensions/uBlock0@raymondhill.net.xpi",
-+]
++# Folio: no add-ons are bundled. Proton VPN removed 2026-12-02 (Sammy: annoying, opened on every start);
++# uBlock Origin replaced by FolioBlocker.sys.mjs on 2026-11-27.
 --- a/browser/app/profile/firefox.js
 +++ b/browser/app/profile/firefox.js
 @@ -338,8 +338,8 @@
@@ -71,7 +69,7 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3941,241 @@
+@@ -3941,3 +3941,305 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -139,8 +137,12 @@
 +pref("media.gmp-gmpopenh264.enabled", false);                  // codec downloads
 +pref("media.gmp-manager.url", "data:text/plain,");
 +pref("media.gmp-manager.updateEnabled", false);         // the url above alone still let a fresh profile download OpenH264 (Cisco) + Widevine (Google), audit 2026-11-26
-+pref("media.eme.enabled", false);                              // DRM: no streaming, as asked
-+pref("media.gmp-widevinecdm.enabled", false);
++// DRM, ask first (2026-11-27, Sammy said yes): off until a site needs it. Firefox's own "Enable DRM" bar (or Settings >
++// Privacy and security) turns media.eme.enabled on; only then does folio-privacy.js (FolioDRM) let the plugin downloader
++// run, and it fetches Google's Widevine only: Cisco's OpenH264 stays hidden. Off again = the downloader is blocked again.
++pref("media.eme.enabled", false);
++pref("media.gmp-widevinecdm.enabled", true);                   // hidden while DRM is off, so nothing is fetched
++pref("media.gmp-gmpopenh264.visible", false);                  // never fetched, DRM or not
 +pref("network.prefetch-next", false);
 +pref("network.dns.disablePrefetch", true);
 +pref("browser.places.speculativeConnect.enabled", false);
@@ -165,6 +167,7 @@
 +pref("browser.newtabpage.activity-stream.widgets.lists.enabled", false);
 +pref("browser.newtabpage.activity-stream.widgets.focusTimer.enabled", false);
 +pref("folio.sidebar.hidden", false);
++pref("folio.island", false); // Island layout: the top bar becomes a floating pill (sidebar stays)
 +pref("folio.hide.sidebartools", true);
 +pref("browser.download.useDownloadDir", false);  // ask where to save files by default
 +pref("browser.newtab.url", "about:folio-newtab");  // Folio's own new tab page
@@ -175,10 +178,15 @@
 +// Folio: address bar / new tab search suggestions come from the engine the user picked; allow a slow connection (default 500 ms drops them).
 +pref("browser.search.suggest.timeout", 3000);
 +
-+// Folio: See-through window (Zen-style). Off by default; Settings > Look and Feel turns it on.
-+pref("folio.seethrough", false);
-+pref("folio.seethrough.sidebar", 30);  // window tint opacity, percent
-+pref("folio.seethrough.page", 62);     // page card total opacity, percent (never below the sidebar's)
++// Folio: See-through window (Zen-style). ON by default with Sammy's tuned look (2026-11-28: "every user sees it perfect
++// immediately"). folio-seethrough.js turns it off by itself where the OS cannot blur behind the window (Windows with
++// "Transparency effects" off, or older than Windows 11), so nobody gets a broken half-transparent window.
++pref("folio.seethrough", true);
++pref("folio.seethrough.active", false);  // effective state, set by folio-seethrough.js (switch AND the OS can blur)
++pref("folio.seethrough.sidebar", 15);  // window tint opacity, percent
++pref("folio.seethrough.page", 15);     // page card total opacity, percent (never below the sidebar's)
++// Lets chrome code read Windows' "Transparency effects" switch (prefers-reduced-transparency).
++pref("layout.css.prefers-reduced-transparency.enabled", true);
 +pref("folio.seethrough.accent", true); // tint with the space color
 +pref("folio.seethrough.material", "acrylic");  // Windows only: acrylic (true blur) or mica
 +
@@ -226,6 +234,8 @@
 +pref("browser.safebrowsing.phishing.enabled", false);
 +pref("browser.safebrowsing.downloads.enabled", false);
 +pref("browser.safebrowsing.blockedURIs.enabled", false);
++// ...so Firefox's settings must not nag about it ("Dangerous and deceptive content is not blocked", 2026-11-27).
++pref("browser.preferences.config_warning.warningSafeBrowsing.dismissed", true);
 +pref("browser.search.update", false);                               // engines come from policies.json, not from Mozilla
 +pref("extensions.systemAddon.update.enabled", false);               // Folio has no system add-ons to update
 +pref("extensions.getAddons.cache.enabled", false);                  // would send your add-on ids to Mozilla for details
@@ -233,6 +243,34 @@
 +// "Security updates" (Settings > Privacy and security): certificate revocation, add-on blocklist, tracker lists, from Mozilla.
 +// Folio downloads the lists and sends nothing about you but your IP address. Read by services/settings/Utils.sys.mjs and RemoteSettingsClient.
 +pref("folio.safety.updates", true);
++// Folio updates (Settings > Privacy and security): once a day, folio-browser.github.io/update/release/<system>/update.xml.
++// Off = no automatic checks (toolkit/mozapps/update/UpdateService.sys.mjs, getUpdateURL).
++pref("folio.updates.check", true);
++// Typing sounds (Settings > Look and Feel), off by default: folio-typing.js + FolioTyping actor.
++pref("folio.typing.enabled", false);
++pref("folio.typing.volume", 40);
++pref("folio.typing.pack", "oreo");
++// Background music (Settings > Sounds, sidebar sound button), off by default: folio-music.js.
++pref("folio.music.enabled", false);
++pref("folio.music.volume", 35);
++pref("folio.music.track", "shuffle");
++pref("folio.music.user", "[]");
++pref("folio.music.edits", "{}");
++pref("folio.sounds.master", 100);
++// Tab Islands (Settings > Tab Management): links opened from a page join it in a folder. folio-sidebar.js islandFor.
++pref("folio.tabs.islands", false);
++// Wallpaper glass (Settings > Look and Feel, wallpaper mode only): tint strength % of the computed readability tint, blur px.
++pref("folio.wallpaper.tint", 90);
++pref("folio.wallpaper.blur", 36);
++// "Let Claude control Folio" (Settings > Privacy and security > AI assistants), off by default. On = at the next start
++// Marionette (port 2828) + WebDriver BiDi (port 9222) run on this computer only, for Mozilla's firefox-mcp
++// (Claude Code / Claude Desktop). remote/components/{Marionette,RemoteAgent}.sys.mjs read it.
++pref("folio.ai.control", false);
++// While Claude control is on, websites are NOT told the browser is automated (navigator.webdriver stays false):
++// otherwise Cloudflare's human check loops forever. dom/base/Navigator.cpp reads it. false = Firefox's behaviour.
++pref("folio.ai.hideWebdriver", true);
++// Never apply Firefox's automation "recommended" test prefs to a real session (they change browser behaviour).
++pref("remote.prefs.recommended", false);
 +
 +// Folio: hibernation (tabs nobody looks at are put to sleep) and the memory card on tab hover.
 +pref("folio.hibernate.enabled", true);
@@ -262,6 +300,8 @@
 +// ---- Folio: declutter (night shift 2026-11-24). Menus show only what a person uses; nothing that phones a third party by itself. ----
 +pref("browser.ml.chat.menu", false);                 // "Ask an AI Chatbot" in the right-click menu
 +pref("browser.ml.chat.page", false);
++pref("browser.ml.chat.sidebar", false);           // no AI chatbot sidebar (Sammy 2026-12-04)
++pref("browser.ml.linkPreview.enabled", false);    // Firefox hold-a-link AI card; Folio has its own Alt+click peek (Sammy 2026-12-04)
 +pref("browser.ml.chat.shortcuts", false);            // chatbot bubble on text selection
 +pref("browser.mini-window.enabled", false);          // "Move Section to Mini Window" (beta)
 +pref("ui.new-webcompat-reporter.enabled", false);    // "Report Broken Site" sends reports to Mozilla
@@ -299,8 +339,19 @@
 +
 +// Folio's built-in ad blocker (FolioBlocker.sys.mjs, 2026-11-24): uBlock's default lists fed to Firefox's own
 +// native filter engine (content classifier). Off until it also hides ad boxes and handles YouTube (uBlock covers those).
-+pref("folio.blocker.enabled", false);
++pref("folio.blocker.enabled", true);   // on by default since 2026-11-27 (replaces the bundled uBlock)
 +pref("folio.blocker.updateDays", 4);
++// 2026-12-05: hide cookie-consent popups (EasyList Cookie Notices + uBlock's cookie list, cosmetic/scriptlet rules in the
++// same engine). Hides the popup and declines optional cookies where the list knows how; never deletes cookies, so sign-ins stay.
++pref("folio.blocker.cookieNotices", true);
++// 2026-12-05: block adult sites (oisd nsfw-small, ~17k domains). ON by default (Sammy). Checked only on page/frame loads.
++// Turning it off is delayed 24 hours (folio.blocker.adultOffAt = when, unix seconds; 0 = nothing pending) so a moment's
++// temptation passes first; turning it on is immediate.
++pref("folio.blocker.adult", true);
++pref("folio.blocker.adultOffAt", 0);
++// 2026-12-05: the window's accent as JSON (written by folio-sidebar.js). A default is required so Firefox shares it with
++// website processes (it hides string prefs that have no default there): the error page's F reads it.
++pref("folio.ui.palette", "");
 +
 +// Sidebar on the right side of the window (Zen layout). 2026-11-25
 +pref("folio.sidebar.right", false);
@@ -313,6 +364,17 @@
 +// Shift + scroll switches spaces (folio-zen.js), so it no longer scrolls pages sideways.
 +pref("mousewheel.with_shift.action", 0);
 +
++
++
++// Folio (2026-12-02, RAM/CPU + privacy): Firefox's in-product message feeds (feature recommendations, promo message
++// groups, Nimbus messaging experiments) fetched Mozilla remote-settings collections every hour and kept their message
++// sets in the main process. Folio shows none of these Firefox messages. Local onboarding provider untouched.
++pref("browser.newtabpage.activity-stream.asrouter.providers.message-groups", "{\"id\":\"message-groups\",\"enabled\":false,\"type\":\"remote-settings\",\"collection\":\"message-groups\",\"updateCycleInMs\":3600000}");
++pref("browser.newtabpage.activity-stream.asrouter.providers.cfr", "{\"id\":\"cfr\",\"enabled\":false,\"type\":\"remote-settings\",\"collection\":\"cfr\",\"updateCycleInMs\":3600000}");
++pref("browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments", "{\"id\":\"messaging-experiments\",\"enabled\":false,\"type\":\"remote-experiments\",\"updateCycleInMs\":3600000}");
++pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
++pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
++pref("browser.contentblocking.cfr-milestone.enabled", false);
 --- a/browser/base/content/browser-box.inc.xhtml
 +++ b/browser/base/content/browser-box.inc.xhtml
 @@ -3,6 +3,24 @@
@@ -372,7 +434,7 @@
      // This is because when the DocShell loads an error page, the
 --- a/browser/base/content/browser-sets.inc.xhtml
 +++ b/browser/base/content/browser-sets.inc.xhtml
-@@ -189,6 +189,28 @@
+@@ -189,6 +189,32 @@
      <key id="key_openAddons" data-l10n-id="addons-shortcut-2" command="Tools:Addons" modifiers="accel,shift"/>
      <key id="openFileKb" data-l10n-id="file-open-shortcut" command="Browser:OpenFile"  modifiers="accel"/>
      <key id="key_savePage" data-l10n-id="save-page-shortcut" command="Browser:SavePage" modifiers="accel"/>
@@ -398,10 +460,14 @@
 +    <key id="key_folioCloseUnpinned" key="K" modifiers="accel,shift" command="Folio:CloseUnpinned" reserved="true"/>
 +    <key id="key_folioTogglePin" key="D" modifiers="accel,shift" command="Folio:TogglePin" reserved="true"/>
 +    <key id="key_folioHistory" key="L" modifiers="alt,shift" command="Folio:ToggleHistory" reserved="true"/>
++    <!-- Folio split view (FolioSplit in folio-sidebar.js), 2026-11-27. Ctrl+Alt+V / Ctrl+Alt+U (split / close) are Firefox's. -->
++    <key id="key_folioSplitLayout" key="G" modifiers="accel,alt" command="Folio:SplitLayout" reserved="true"/>
++    <key id="key_folioSplitRotate" key="R" modifiers="accel,alt" command="Folio:SplitRotate" reserved="true"/>
++    <key id="key_folioSplitFocusNext" key="." modifiers="accel,alt" command="Folio:SplitFocusNext" reserved="true"/>
      <key id="printKb" data-l10n-id="print-shortcut" command="cmd_print"  modifiers="accel"/>
      <key id="key_close" data-l10n-id="close-shortcut" command="cmd_close" modifiers="accel" reserved="true"/>
      <key id="key_closeWindow" data-l10n-id="close-shortcut" command="cmd_closeWindow" modifiers="accel,shift" reserved="true"/>
-@@ -382,11 +404,7 @@
+@@ -382,11 +408,7 @@
      <key id="key_duplicateTab" command="Browser:DuplicateTab"/>
      <key id="key_copyTabURL" command="Browser:CopyTabURL"/>
  
@@ -430,7 +496,7 @@
    getSendTabTargets() {
 --- a/browser/base/content/global-scripts.js
 +++ b/browser/base/content/global-scripts.js
-@@ -20,6 +20,27 @@
+@@ -20,6 +20,29 @@
    Services.scriptloader.loadSubScript("chrome://global/content/editMenuOverlay.js", this);
    Services.scriptloader.loadSubScript("chrome://browser/content/utilityOverlay.js", this);
    Services.scriptloader.loadSubScript("chrome://browser/content/browser-sets.js", this);
@@ -447,6 +513,8 @@
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-window.js", this);
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-seethrough.js", this);
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-privacy.js", this);
++  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-typing.js", this);
++  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-music.js", this);
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-tabs.js", this);
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-actions.js", this);
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-containers.js", this);
@@ -630,10 +698,63 @@
     */
 --- a/browser/components/migration/ChromeMigrationUtils.sys.mjs
 +++ b/browser/components/migration/ChromeMigrationUtils.sys.mjs
-@@ -330,6 +330,8 @@
-         Edge: [["Home", ".config", "microsoft-edge"]],
-         Opera: [["Home", ".config", "opera"]],
-         Vivaldi: [["Home", ".config", "vivaldi"]],
+@@ -287,6 +287,9 @@
+         Opera: [["AppData", "Opera Software", "Opera Stable"]],
+         "Opera GX": [["AppData", "Opera Software", "Opera GX Stable"]],
+         Vivaldi: [["LocalAppData", "Vivaldi", "User Data"]],
++        // Folio: Helium on Windows (imputnet/helium-windows). Chromium's <Company>\<Product>\User Data layout; the
++        // path is from third-party docs, not yet checked on a real Windows install.
++        Helium: [["LocalAppData", "imput", "Helium", "User Data"]],
+       },
+       macosx: {
+         Brave: [
+@@ -304,14 +307,25 @@
+         ],
+         Opera: [["ULibDir", "Application Support", "com.operasoftware.Opera"]],
+         Vivaldi: [["ULibDir", "Application Support", "Vivaldi"]],
++        Helium: [["ULibDir", "Application Support", "net.imput.helium"]],
+       },
++      // Folio: Flatpak installs keep their data in ~/.var/app/<app id>/config/..., Snap installs in ~/snap/<name>/...
++      // Each list is tried in order; the first folder that exists wins.
+       linux: {
+-        Brave: [["Home", ".config", "BraveSoftware", "Brave-Browser"]],
+-        Chrome: [["Home", ".config", "google-chrome"]],
++        Brave: [
++          ["Home", ".config", "BraveSoftware", "Brave-Browser"],
++          ["Home", ".var", "app", "com.brave.Browser", "config", "BraveSoftware", "Brave-Browser"],
++          ["Home", "snap", "brave", "current", ".config", "BraveSoftware", "Brave-Browser"],
++        ],
++        Chrome: [
++          ["Home", ".config", "google-chrome"],
++          ["Home", ".var", "app", "com.google.Chrome", "config", "google-chrome"],
++        ],
+         "Chrome Beta": [["Home", ".config", "google-chrome-beta"]],
+         "Chrome Dev": [["Home", ".config", "google-chrome-unstable"]],
+         Chromium: [
+           ["Home", ".config", "chromium"],
++          ["Home", ".var", "app", "org.chromium.Chromium", "config", "chromium"],
+ 
+           // If we're installed normally, we can look for Chromium installed
+           // as a Snap on Ubuntu Linux by looking here.
+@@ -327,9 +341,20 @@
+         // Opera GX is not available on Linux.
+         // Canary is not available on Linux.
+ 
+-        Edge: [["Home", ".config", "microsoft-edge"]],
+-        Opera: [["Home", ".config", "opera"]],
+-        Vivaldi: [["Home", ".config", "vivaldi"]],
++        Edge: [
++          ["Home", ".config", "microsoft-edge"],
++          ["Home", ".var", "app", "com.microsoft.Edge", "config", "microsoft-edge"],
++        ],
++        Opera: [
++          ["Home", ".config", "opera"],
++          ["Home", ".var", "app", "com.opera.Opera", "config", "opera"],
++        ],
++        Vivaldi: [
++          ["Home", ".config", "vivaldi"],
++          ["Home", ".var", "app", "com.vivaldi.Vivaldi", "config", "vivaldi"],
++        ],
 +        // Folio: Helium (imput's Chromium-based browser). Verified on Linux only.
 +        Helium: [["Home", ".config", "net.imput.helium"]],
        },
@@ -641,7 +762,7 @@
      let options = SUB_DIRECTORIES[AppConstants.platform][chromeProjectName];
 --- a/browser/components/migration/ChromeProfileMigrator.sys.mjs
 +++ b/browser/components/migration/ChromeProfileMigrator.sys.mjs
-@@ -1362,6 +1362,27 @@
+@@ -1362,6 +1362,28 @@
  /**
   * Vivaldi migrator
   */
@@ -658,7 +779,8 @@
 +  }
 +
 +  static get brandImage() {
-+    return "file:///usr/share/icons/hicolor/256x256/apps/helium-browser.png";
++    // Shipped with Folio (folio-welcome), so it shows on every OS, not only where Helium's Linux package put its icon.
++    return "chrome://browser/content/folio-welcome/helium.png";
 +  }
 +
 +  _chromeUserDataPathSuffix = "Helium";
@@ -675,11 +797,11 @@
        "moz-src:///browser/components/migration/ChromeProfileMigrator.sys.mjs",
      platforms: ["linux", "macosx", "win"],
    },
-+  // Folio: Helium (Linux path only so far).
++  // Folio: Helium on all three (data paths in ChromeMigrationUtils.getDataPath; Windows path not yet checked on a real PC).
 +  HeliumProfileMigrator: {
 +    moduleURI:
 +      "moz-src:///browser/components/migration/ChromeProfileMigrator.sys.mjs",
-+    platforms: ["linux"],
++    platforms: ["linux", "macosx", "win"],
 +  },
    OperaGXProfileMigrator: {
      moduleURI:
@@ -723,6 +845,31 @@
      document
        .getElementById("policies-container-content")
        .removeAttribute("hidden");
+--- a/browser/components/sessionstore/SessionSaver.sys.mjs
++++ b/browser/components/sessionstore/SessionSaver.sys.mjs
+@@ -121,10 +121,18 @@
+   #wasIdle = false;
+ 
+   constructor() {
+-    let idleService = Cc["@mozilla.org/widget/useridleservice;1"].getService(
+-      Ci.nsIUserIdleService
+-    );
+-    idleService.addIdleObserver(this, lazy.idleDelay);
++    // Folio (2026-11-27): the idle service refuses to start once shutdown has begun (nsUserIdleServiceGTK::GetInstance
++    // returns null). When the first window was set up in that state, this threw, and the exception aborted the whole
++    // session restore: Folio came back with a single New Tab and the saved tabs were dropped (the "lost tabs" bug,
++    // 13 times in Sammy's profile). Idle tracking only tunes how often the session is saved, so it is optional here.
++    try {
++      let idleService = Cc["@mozilla.org/widget/useridleservice;1"].getService(
++        Ci.nsIUserIdleService
++      );
++      idleService.addIdleObserver(this, lazy.idleDelay);
++    } catch (e) {
++      console.warn("SessionSaver: idle service unavailable, saving without idle tracking:", e);
++    }
+   }
+ 
+   /**
 --- a/browser/components/shell/nsGNOMEShellService.cpp
 +++ b/browser/components/shell/nsGNOMEShellService.cpp
 @@ -141,6 +141,12 @@
@@ -814,6 +961,25 @@
        blockL10n: L10N_SCHEMA,
        bookmarkDateMs: {
          type: "number",
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -2,12 +2,14 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
++# Folio (2026-12-02): ipp-activator (Mozilla IP Protection promo, fetches remote breakage lists, may hook all
++# media/frame/XHR requests) and search-detection (reports search redirects to Mozilla telemetry) are not built:
++# no feature for Folio users, cost memory/CPU in the add-on process. Folders kept (glean metrics_index reads
++# search-detection/metrics.yaml).
+ DIRS += [
+     "formautofill",
+-    "ipp-activator",
+     "webcompat",
+     "pictureinpicture",
+-    "search-detection",
+     "newtab",
+ ]
+ 
 --- a/browser/extensions/newtab/content-src/components/Logo/_Logo.scss
 +++ b/browser/extensions/newtab/content-src/components/Logo/_Logo.scss
 @@ -11,7 +11,8 @@
@@ -863,6 +1029,18 @@
  
  // stylelint-enable no-invalid-position-at-import-rule
 +
+--- a/browser/installer/package-manifest.in
++++ b/browser/installer/package-manifest.in
+@@ -470,6 +470,7 @@
+ @BINPATH@/desktop-launcher/desktop-launcher@BIN_SUFFIX@
+ #endif
+ 
+-#if defined(BUILT_BY_MOZILLA)
++; Folio (2026-11-28): ALWAYS ship distribution/ (policies.json = Folio's search engines + Brave default + privacy policies,
++; and the bundled extensions). Upstream packs it only for BUILT_BY_MOZILLA, so beta 1's Linux tarball AND Windows installer
++; went out without it: Google default, Folio engines missing.
+ @RESPATH@/distribution/*
+-#endif
 --- a/browser/installer/windows/app.tag
 +++ b/browser/installer/windows/app.tag
 @@ -1,4 +1,4 @@
@@ -895,7 +1073,23 @@
  
    /**
     * init - Initializes an instance of Activity Stream if one doesn't exist already.
-@@ -137,7 +137,7 @@
+@@ -103,7 +103,14 @@
+     }
+ 
+     // More initialization happens here
+-    this.toggleActivityStream(true);
++    // Folio (2026-12-02): Folio never shows Firefox's new tab (about:folio-newtab is the only one), so Activity
++    // Stream (top sites, stories, weather, messaging feeds, ranking workers) is not started: it only cost memory and
++    // CPU in the main process. folio.activitystream.enabled=true brings it back.
++    if (Services.prefs.getBoolPref("folio.activitystream.enabled", false)) {
++      this.toggleActivityStream(true);
++    } else {
++      this._activityStreamResolver?.();
++    }
+     this.initialized = true;
+ 
+     Services.obs.addObserver(
+@@ -137,7 +144,7 @@
        this._activityStreamEnabled = false;
      }
  
@@ -904,7 +1098,7 @@
      return true;
    },
  
-@@ -170,9 +170,9 @@
+@@ -170,9 +177,9 @@
    },
  
    resetNewTabURL() {
@@ -917,6 +1111,19 @@
      this.notifyChange();
    },
  
+@@ -184,6 +191,12 @@
+    * onBrowserReady - Continues the initialization of Activity Stream after browser is ready.
+    */
+   async onBrowserReady() {
++    // Folio (2026-12-03): the startup observer calls this whether or not init() enabled Activity Stream, so the
++    // 2026-12-02 "not started" change alone did nothing (its feeds and ranking worker still ran). Stop here too.
++    if (!Services.prefs.getBoolPref("folio.activitystream.enabled", false)) {
++      this._activityStreamResolver?.();
++      return;
++    }
+     if (this.activityStream && this.activityStream.initialized) {
+       return;
+     }
 --- a/browser/modules/HomePage.sys.mjs
 +++ b/browser/modules/HomePage.sys.mjs
 @@ -15,7 +15,7 @@
@@ -930,7 +1137,7 @@
  const kHomePageIgnoreListId = "homepage-urls";
 --- a/browser/modules/moz.build
 +++ b/browser/modules/moz.build
-@@ -129,6 +129,16 @@
+@@ -129,6 +129,20 @@
      "FaviconLoader.sys.mjs",
      "FilterAdult.sys.mjs",
      "FirefoxBridgeExtensionUtils.sys.mjs",
@@ -939,9 +1146,13 @@
 +    "FolioBlocker.sys.mjs",
 +    "FolioCosmeticChild.sys.mjs",
 +    "FolioCosmeticParent.sys.mjs",
++    "FolioPages.sys.mjs",
++    "FolioPagesChild.sys.mjs",
++    "FolioPagesParent.sys.mjs",
 +    "FolioSeeThroughChild.sys.mjs",
 +    "FolioSeeThroughParent.sys.mjs",
-+    "FolioSkins.sys.mjs",
++    "FolioTypingChild.sys.mjs",
++    "FolioTypingParent.sys.mjs",
 +    "FolioZenChild.sys.mjs",
 +    "FolioZenParent.sys.mjs",
      "HomePage.sys.mjs",
@@ -949,7 +1160,7 @@
      "LinksCache.sys.mjs",
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,1793 @@
+@@ -1791,3 +1791,2216 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1115,7 +1326,10 @@
 +/* While it slides (folio-sidebar.js setHidden): the content keeps its full width and is revealed/clipped, so nothing re-wraps. */
 +:root[folio-sidebar-animating] #folio-sidebar { overflow: hidden; }
 +:root[folio-sidebar-animating] #folio-sidebar-body,
-+:root[folio-sidebar-animating] #folio-sidebar-bottom { min-width: calc(var(--folio-sidebar-inner, 260px) - 17px); flex-shrink: 0; }
++:root[folio-sidebar-animating] #folio-sidebar-bottom { min-width: calc(var(--folio-sidebar-inner, 260px) - var(--folio-sidebar-pad, 17px)); flex-shrink: 0; }
++/* Icons-only: pin the column to its exact width so centered icons don't drift while the 56 px bar slides. */
++:root[folio-sidebar-animating][folio-sidebar-icons] #folio-sidebar-body,
++:root[folio-sidebar-animating][folio-sidebar-icons] #folio-sidebar-bottom { width: calc(var(--folio-sidebar-inner, 56px) - var(--folio-sidebar-pad, 0px)); max-width: none; }
 +/* The toolbar drawn over the sidebar keeps its full width too and is clipped to the sidebar's current width. */
 +:root[folio-sidebar-animating][folio-sidebar-toolbar] #navigator-toolbox {
 +  width: var(--folio-sidebar-inner, 280px) !important;
@@ -1241,6 +1455,14 @@
 +}
 +.folio-view-row:hover, .folio-dl-row:hover { background: var(--folio-surface); }
 +.folio-dl-row.selected { background: var(--folio-accent-soft); }
++/* Each download row: name on the left, Pause/Resume + X on the right (Sammy, 2026-11-28: controls in the row). */
++.folio-dl-row { cursor: pointer; }
++.folio-dl-row-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
++.folio-dl-row-head > .folio-view-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.folio-dl-icon { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
++  color: var(--folio-text, #fff); opacity: .7; cursor: pointer; transition: background-color .15s ease, opacity .15s ease; }
++.folio-dl-icon:hover { opacity: 1; background: rgb(var(--folio-ink, 255 255 255) / 0.12); }
++.folio-dl-icon.folio-dl-danger:hover { color: #ff8a8a; background: rgba(255, 90, 90, .18); }
 +.folio-view-row-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +.folio-view-row-sub { font-size: 11px; color: var(--folio-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +.folio-dl-bar { display: block; height: 3px; border-radius: 2px; background: var(--folio-grid); overflow: hidden; }
@@ -1271,6 +1493,9 @@
 +  background: var(--folio-surface); color: inherit; font: inherit; font-size: 12px; cursor: pointer;
 +}
 +.folio-dl-btn:hover { background: var(--folio-accent-soft); }
++.folio-dl-actions { flex-wrap: wrap; }
++.folio-dl-btn.folio-dl-danger { color: #ff8a8a; }
++.folio-dl-btn.folio-dl-danger:hover { background: rgba(255, 90, 90, .18); }
 +
 +/* ---- Folio Essentials: tiles with the site's own icon and color (folio-sidebar.js) ---- */
 +.folio-ess-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--folio-grid); }
@@ -1420,6 +1645,9 @@
 +.folio-folder-head:hover { background: var(--folio-surface); }
 +.folio-folder-name { font-size: 13px; font-weight: 600; }
 +.folio-folder-body { overflow: hidden; }
++/* The rows keep their full height while the body's height animates: the body clips them, nothing gets squeezed
++   (squeezed, the open animation measured a short target and jumped at the end). */
++.folio-folder-body > .folio-folder-inner { flex-shrink: 0; }
 +.folio-folder-input { flex: 1; min-width: 0; font: inherit; font-size: 13px; font-weight: 600; color: inherit; background: var(--folio-surface); border: 1px solid var(--folio-accent-soft); border-radius: 6px; padding: 2px 6px; }
 +.folio-folder-inner { border-inline-start: none; margin: 0; padding-inline-start: 14px; }
 +
@@ -1567,8 +1795,8 @@
 +}
 +:root[folio-wallpaper] #folio-sidebar {
 +  background: var(--folio-sidebar-scrim, color-mix(in srgb, var(--folio-sidebar-bg) 14%, transparent));
-+  -moz-backdrop-filter: blur(28px) saturate(1.2);
-+  backdrop-filter: blur(28px) saturate(1.2);
++  -moz-backdrop-filter: blur(var(--folio-wp-blur, 28px)) saturate(1.2);
++  backdrop-filter: blur(var(--folio-wp-blur, 28px)) saturate(1.2);
 +}
 +
 +
@@ -1715,7 +1943,12 @@
 +  border: 1px solid color-mix(in srgb, var(--folio-accent, #9d8cff) 40%, transparent);
 +  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
 +  -moz-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
++  /* 2026-12-02 (Sammy: "can't click this download"): the notice sits over the top-right toolbar buttons (the
++     download buttons right when "Downloaded ..." shows). Clicks go through it; only its action button takes them. */
++  pointer-events: none;
 +}
++#folio-notice .folio-notice-btn { pointer-events: auto; }
++#folio-notice[leaving], #folio-notice[leaving] .folio-notice-btn { pointer-events: none; }
 +.folio-notice-icon {
 +  flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; background: var(--folio-accent, #9d8cff); position: relative;
 +}
@@ -2341,6 +2574,8 @@
 +  font-size: 12px; font-weight: 600; letter-spacing: .01em; color: var(--folio-text, currentColor); opacity: .72;
 +}
 +#folio-space-name[hidden] { display: none; }
++#folio-space-name { cursor: pointer; border-radius: 8px; transition: background-color .15s ease; }
++#folio-space-name:hover { background: rgb(var(--folio-ink, 255 255 255) / 0.08); }
 +#folio-space-name .folio-space-name-icon { width: 14px; height: 14px; opacity: .9; }
 +
 +/* Folders (2026-11-26, Sammy: "they were better" + "a branching line that connects to the tabs when expanded"):
@@ -2405,7 +2640,7 @@
 +   to the bottom bar next to Settings, Downloads and History. Address bar: a soft pill, no border; the shield and the
 +   page buttons appear on hover (the copy-link button always stays). */
 +:root[folio-sidebar-toolbar] #nav-bar-customization-target { padding-right: 0 !important; column-gap: 2px; }
-+:root[folio-sidebar-toolbar] #nav-bar #sidebar-button { order: -10 !important; margin-inline-end: auto !important; }
++/* (2026-11-28) No forced order for the Sound button any more: the toolbar order is whatever the user drags. */
 +:root[folio-sidebar-toolbar] #nav-bar :is(#back-button, #forward-button) { order: 1 !important; }
 +:root[folio-sidebar-toolbar] #nav-bar #reload-button, :root[folio-sidebar-toolbar] #nav-bar #stop-reload-button { order: 2 !important; }
 +/* Back / forward only when they can do something (Sammy, like Zen's "Back Forward" mod): a disabled one is gone, and
@@ -2428,15 +2663,15 @@
 +  background: rgb(var(--folio-ink, 255 255 255) / 0.1) !important; opacity: 1;
 +}
 +:root[folio-sidebar-toolbar] #nav-bar #sidebar-button[checked] > .toolbarbutton-icon { background: transparent !important; }
-+/* Pinned extension buttons live in the extensions menu (bottom bar) so the top row stays calm. */
-+:root[folio-sidebar-toolbar] #nav-bar-customization-target > :is(.webextension-browser-action, toolbaritem.unified-extensions-item) { display: none !important; }
++/* Pinned extension buttons (Proton VPN, ...) show in the top row next to Reload: pinning is the point of pinning
++   (Sammy, 2026-11-28: "no way for me to use the Proton VPN extension"). Unpinned ones stay in the Extensions panel. */
++:root[folio-sidebar-icons][folio-sidebar-toolbar] #nav-bar-customization-target > :is(.webextension-browser-action, toolbaritem.unified-extensions-item) { display: none !important; }
 +
 +/* Extensions + menu: fixed into the bottom bar's right end (they stay Firefox's own buttons, so their panels work). */
-+:root[folio-sidebar-toolbar] #nav-bar :is(#unified-extensions-button, #PanelUI-button) {
++:root[folio-sidebar-toolbar] #nav-bar #PanelUI-button {
 +  position: fixed !important; top: auto !important; right: auto !important; bottom: 10px; z-index: 4;
 +}
 +:root[folio-sidebar-toolbar] #nav-bar #PanelUI-button { left: calc(var(--folio-sidebar-left, 0px) + var(--folio-sidebar-width, 260px) - 42px); }
-+:root[folio-sidebar-toolbar] #nav-bar #unified-extensions-button { left: calc(var(--folio-sidebar-left, 0px) + var(--folio-sidebar-width, 260px) - 80px); }
 +:root[folio-sidebar-toolbar] #nav-bar :is(#unified-extensions-button, #PanelUI-button) > .toolbarbutton-icon,
 +:root[folio-sidebar-toolbar] #nav-bar #PanelUI-menu-button > .toolbarbutton-badge-stack {
 +  border-radius: 8px !important; opacity: 0.78; padding: 7px !important; width: 30px !important; height: 30px !important;
@@ -2457,11 +2692,11 @@
 +}
 +:root[folio-sidebar-toolbar] #urlbar { --urlbar-min-height: 36px; }
 +:root[folio-sidebar-toolbar] #urlbar:not([focused]) :is(#identity-box, #tracking-protection-icon-container),
-+:root[folio-sidebar-toolbar] #urlbar:not([focused]) #page-action-buttons > :not(#folio-zen-button) {
++:root[folio-sidebar-toolbar] #urlbar:not([focused]) #page-action-buttons > :not(#folio-zen-button, #unified-extensions-button) {
 +  opacity: 0; transition: opacity .15s ease;
 +}
 +:root[folio-sidebar-toolbar] #urlbar:not([focused]):hover :is(#identity-box, #tracking-protection-icon-container),
-+:root[folio-sidebar-toolbar] #urlbar:not([focused]):hover #page-action-buttons > :not(#folio-zen-button) { opacity: 1; }
++:root[folio-sidebar-toolbar] #urlbar:not([focused]):hover #page-action-buttons > :not(#folio-zen-button, #unified-extensions-button) { opacity: 1; }
 +/* an insecure page still shows its warning at all times */
 +:root[folio-sidebar-toolbar] #urlbar #identity-box:is(.notSecure, .notSecureText, .mixedActiveContent, .certErrorPage) { opacity: 1 !important; }
 +:root[folio-sidebar-toolbar] #nav-bar #urlbar-container { margin: 0 !important; }
@@ -2491,7 +2726,10 @@
 +   Downloads, History and Add-ons are all in that menu (and the downloads button still appears on its own while a
 +   download runs). */
 +:root[folio-sidebar-toolbar] #folio-sidebar-bottom :is(#folio-side-downloads, #folio-side-history) { display: none !important; }
-+:root[folio-sidebar-toolbar] #nav-bar #unified-extensions-button { display: none !important; }
++/* The Extensions button is back (2026-11-28) in the TOP row, with the pinned extensions (Sammy: the bottom bar is only
++   Settings, spaces, menu, always). Settings > Toolbar buttons > Extensions (folio.hide.extensions) hides it. Icons-only
++   has no room for it: its menu still lists Add-ons. */
++:root[folio-sidebar-icons][folio-sidebar-toolbar] #nav-bar #unified-extensions-button { display: none !important; }
 +:root[folio-sidebar-toolbar] #folio-sidebar-bottom { padding-inline-end: 0 !important; }
 +
 +/* Icons-only, decluttered (2026-11-26, Sammy: "still VERY crowded"): only the space you're in (Shift + scroll switches),
@@ -2528,7 +2766,7 @@
 +.folio-split-row > .folio-side-tab > :is(.folio-side-tab-icon, .folio-side-tab-spinner) { flex: none; }
 +.folio-split-row > .folio-side-tab .folio-side-tab-title { flex: 1 1 0; width: 0; overflow: hidden; }
 +/* Hidden page buttons take no room (the site name gets the full width) and slide open on hover. */
-+:root[folio-sidebar-toolbar] #urlbar #page-action-buttons > :not(#folio-zen-button) {
++:root[folio-sidebar-toolbar] #urlbar #page-action-buttons > :not(#folio-zen-button, #unified-extensions-button) {
 +  max-width: 0; overflow: hidden; margin: 0 !important; padding-inline: 0 !important;
 +  transition: max-width .18s ease, opacity .15s ease;
 +}
@@ -2577,7 +2815,7 @@
 +/* Address bar: one icon each side, idle or hovered. Left: the security shield. Right: Zen. Everything else is gone
 +   from the bar (keys: copy link Ctrl+Shift+C, bookmark Ctrl+D, reader view Ctrl+Alt+R, Zen Ctrl+Alt+Z; site
 +   permissions are in the shield's panel). Permission prompts still show their icon while they're open. */
-+:root[folio-sidebar-toolbar] #urlbar #page-action-buttons > :not(#folio-zen-button) { display: none !important; }
++:root[folio-sidebar-toolbar] #urlbar #page-action-buttons > :not(#folio-zen-button, #unified-extensions-button) { display: none !important; }
 +:root[folio-sidebar-toolbar] #urlbar #page-action-buttons > #folio-zen-button {
 +  display: flex !important; max-width: none !important; opacity: 1 !important; margin: 0 !important;
 +}
@@ -2625,7 +2863,7 @@
 +}
 +:root[folio-wallpaper]:not([folio-sidebar-toolbar]) #navigator-toolbox > * {
 +  background: var(--folio-sidebar-scrim, color-mix(in srgb, var(--folio-sidebar-bg) 14%, transparent)) !important;
-+  -moz-backdrop-filter: blur(28px) saturate(1.2); backdrop-filter: blur(28px) saturate(1.2);
++  -moz-backdrop-filter: blur(var(--folio-wp-blur, 28px)) saturate(1.2); backdrop-filter: blur(var(--folio-wp-blur, 28px)) saturate(1.2);
 +}
 +:root:not([folio-sidebar-toolbar]) #nav-bar { padding-block: 2px !important; min-height: 0 !important; }
 +:root:not([folio-sidebar-toolbar]) #nav-bar :is(toolbarbutton, #urlbar-container) { margin-block: 0 !important; }
@@ -2731,6 +2969,9 @@
 +   button stays up in the top bar. Same size and look as the other bottom buttons. */
 +#folio-side-menu { display: none !important; }
 +:root[folio-sidebar-hidden][folio-peek] #folio-sidebar #folio-side-menu { display: flex !important; order: 99; margin-inline-start: 4px; }
++/* Icons only (a column): the ≡ sits centred under the others, like the docked strip. */
++:root[folio-sidebar-icons][folio-sidebar-hidden][folio-peek] #folio-sidebar #folio-side-menu { margin: 0 !important; }
++:root[folio-sidebar-icons][folio-sidebar-hidden][folio-peek] #folio-sidebar { padding-inline: 6px !important; }
 +#folio-side-menu > .toolbarbutton-icon {
 +  list-style-image: none !important; width: 16px; height: 16px; padding: 0 !important;
 +  background-color: currentColor; mask: url("chrome://browser/skin/menu.svg") center / 16px no-repeat;
@@ -2743,6 +2984,399 @@
 +
 +/* Sammy (2026-11-26): no copy-link button in the address bar; only the Zen lotus (in the star's place). */
 +#folio-copy-button { display: none !important; }
++
++/* ---- Folio: the sidebar's sound button + its panel (folio-music.js, 2026-11-27) ---- */
++#folio-side-sounds > .toolbarbutton-icon { list-style-image: none !important; width: 16px; height: 16px; padding: 0 !important;
++  background-color: currentColor; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M11%205%206%209H3v6h3l5%204z%22/%3E%3Cpath%20d%3D%22M15.5%208.5a5%205%200%200%201%200%207%22/%3E%3Cpath%20d%3D%22M18.5%205.5a9%209%200%200%201%200%2013%22/%3E%3C/svg%3E") center / 16px no-repeat; }
++#folio-side-sounds > .toolbarbutton-text { display: none; }
++#sidebar-button[checked] > .toolbarbutton-icon { background-color: currentColor !important; } /* never shown "pressed": it is a sound button now */
++.folio-sound-panel { position: fixed; z-index: 1000; width: 260px; padding: 6px; border-radius: 14px; display: flex; flex-direction: column; gap: 2px;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 88%, black); color: var(--folio-text, #f2f0f6);
++  border: 1px solid rgb(255 255 255 / .1); box-shadow: 0 18px 50px rgb(0 0 0 / .5); font: menu; font-size: 13.5px; }
++.folio-sound-row { all: unset; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; cursor: default; }
++.folio-sound-row:hover, .folio-sound-row:focus-visible { background: var(--folio-accent-soft, rgb(255 255 255 / .08)); }
++.folio-sound-label { flex: 1; display: flex; flex-direction: column; gap: 1px; }
++.folio-sound-ic { width: 16px; height: 16px; flex: none; background-color: currentColor; mask: center / 16px no-repeat; opacity: .9; }
++.folio-sound-ic-keys { mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%222%22%20y%3D%226%22%20width%3D%2220%22%20height%3D%2212%22%20rx%3D%222%22/%3E%3Cpath%20d%3D%22M6%2010h.01M10%2010h.01M14%2010h.01M18%2010h.01M7%2014h10%22/%3E%3C/svg%3E"); }
++.folio-sound-ic-music { mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%2018V5l12-2v13%22/%3E%3Ccircle%20cx%3D%226%22%20cy%3D%2218%22%20r%3D%223%22/%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2216%22%20r%3D%223%22/%3E%3C/svg%3E"); }
++.folio-sound-ic-volume { mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M11%205%206%209H3v6h3l5%204z%22/%3E%3Cpath%20d%3D%22M15.5%208.5a5%205%200%200%201%200%207%22/%3E%3Cpath%20d%3D%22M18.5%205.5a9%209%200%200%201%200%2013%22/%3E%3C/svg%3E"); }
++.folio-sound-switch { position: relative; width: 32px; height: 18px; border-radius: 9px; background: rgb(255 255 255 / .18); flex: none; transition: background-color .2s; }
++.folio-sound-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff;
++  transition: transform .22s cubic-bezier(.3,1.4,.5,1); }
++.folio-sound-row[aria-checked="true"] .folio-sound-switch { background: var(--folio-accent, #9d8cff); }
++.folio-sound-row[aria-checked="true"] .folio-sound-switch::after { transform: translateX(14px); }
++.folio-sound-now { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px 36px; font-size: 12px; opacity: .75; }
++.folio-sound-now[hidden] { display: none; }
++.folio-sound-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.folio-sound-skip { all: unset; width: 22px; height: 22px; border-radius: 6px; background-color: currentColor; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m5%204%2010%208-10%208z%22/%3E%3Cpath%20d%3D%22M19%205v14%22/%3E%3C/svg%3E") center / 13px no-repeat; cursor: default; }
++.folio-sound-skip:hover { opacity: 1; background-color: var(--folio-accent, #fff); }
++.folio-sound-vol { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid rgb(255 255 255 / .08); margin-top: 2px; }
++.folio-sound-vol input { flex: 1; accent-color: var(--folio-accent, #9d8cff); }
++.folio-sound-more { all: unset; padding: 8px 10px; border-radius: 9px; font-size: 12.5px; opacity: .8; cursor: default; }
++.folio-sound-more:hover { opacity: 1; background: rgb(255 255 255 / .06); }
++#folio-side-sounds { display: none !important; } /* removed from browser-box.inc.xhtml; hidden until the next build */
++
++/* The top-left button is the sound button (folio-window.js): Firefox's own speaker icon, same style as its neighbours. */
++#sidebar-button { list-style-image: url("chrome://global/skin/media/audio.svg") !important; }
++
++/* animated icons on the sound button and in its panel (Pulsoicon) */
++#sidebar-button[folio-pulso] :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { display: none !important; }
++#sidebar-button[folio-pulso] > .folio-pulso { margin: 4px; }
++.folio-sound-svg { flex: none; opacity: .9; }
++.folio-sound-skip.pulso { mask: none; background: none; display: grid; place-items: center; color: inherit; }
++.folio-sound-skip.pulso:hover { color: var(--folio-accent, #fff); background: none; }
++
++/* floating notes while music plays (folio-music.js notesTick): just above the bottom icons, never under the pointer */
++#folio-sidebar { position: relative; }
++#folio-notes { position: absolute; left: 0; right: 0; bottom: 46px; height: 0; pointer-events: none; z-index: 2; }
++.folio-note { position: absolute; bottom: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
++  opacity: 0; }
++.folio-note circle { fill: currentColor; stroke: none; }
++.folio-note { background: none !important; padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
++.folio-side-tab-close[folio-locked] { opacity: .28 !important; cursor: default; }
++.folio-side-tab:hover > .folio-side-tab-close[folio-locked] { background: none !important; }
++
++/* ---- Folio split view controls (FolioSplit, 2026-11-27): drop zones, drag chip, pane grips ---- */
++/* Panes 3 and 4 (Firefox orders only the first two). */
++#tabbrowser-tabpanels[splitview] .split-view-panel[column="2"] { order: 3; }
++#tabbrowser-tabpanels[splitview] .split-view-panel[column="3"] { order: 4; }
++#folio-split-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
++#folio-split-layer > .folio-split-target,
++#folio-split-layer > .folio-split-zone { position: fixed; opacity: 0; border-radius: 12px; box-sizing: border-box;
++  transition: left .16s cubic-bezier(.2,.8,.2,1), top .16s cubic-bezier(.2,.8,.2,1), width .16s cubic-bezier(.2,.8,.2,1),
++    height .16s cubic-bezier(.2,.8,.2,1), opacity .14s ease; }
++#folio-split-layer > .folio-split-target { outline: 2px solid color-mix(in srgb, var(--folio-accent, #7aa2f7) 55%, transparent); outline-offset: -2px; }
++#folio-split-layer > .folio-split-zone { display: flex; align-items: center; justify-content: center;
++  background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 24%, transparent);
++  border: 2px solid var(--folio-accent, #7aa2f7); color: var(--folio-accent, #7aa2f7);
++  backdrop-filter: blur(6px); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
++#folio-split-layer > .folio-split-zone > svg { padding: 12px; border-radius: 999px; background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 18%, rgba(0,0,0,.35));
++  transition: transform .18s cubic-bezier(.2,.8,.2,1); }
++#folio-split-layer > .folio-split-zone[side="left"] > svg { transform: rotate(180deg); }
++#folio-split-layer > .folio-split-zone[side="top"] > svg { transform: rotate(-90deg); }
++#folio-split-layer > .folio-split-zone[side="bottom"] > svg { transform: rotate(90deg); }
++#folio-split-layer > .on { opacity: 1; }
++#folio-split-layer > .folio-split-ghost { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 8px; max-width: 260px;
++  padding: 7px 12px 7px 9px; border-radius: 10px; background: rgba(20,20,24,.88); color: #fff; font: menu; font-size: 12.5px;
++  box-shadow: 0 8px 28px rgba(0,0,0,.35); border: 1px solid color-mix(in srgb, var(--folio-accent, #7aa2f7) 45%, transparent);
++  opacity: 0; transition: opacity .12s ease; }
++#folio-split-layer > .folio-split-ghost.on { opacity: 1; }
++#folio-split-layer > .folio-split-ghost > img { width: 16px; height: 16px; flex: none; }
++#folio-split-layer > .folio-split-ghost > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++/* The grip: a small pill at the top edge of each pane. */
++#folio-split-layer > .folio-split-grip { position: fixed; pointer-events: auto; width: 44px; height: 14px; margin-left: -22px;
++  display: flex; align-items: center; justify-content: center; cursor: grab; }
++#folio-split-layer > .folio-split-grip::before { content: ""; width: 30px; height: 4px; border-radius: 99px; background: rgba(255,255,255,.38);
++  box-shadow: 0 0 0 1px rgba(0,0,0,.18); transition: width .15s ease, background-color .15s ease, height .15s ease; }
++#folio-split-layer > .folio-split-grip[selected]::before { background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 75%, white); }
++#folio-split-layer > .folio-split-grip:hover::before,
++#folio-split-layer > .folio-split-grip.dragging::before { width: 40px; height: 5px; background: var(--folio-accent, #7aa2f7); }
++#folio-split-layer > .folio-split-grip.dragging { cursor: grabbing; }
++/* Dragging a pane over the sidebar: it shows it will take the tab back. */
++#folio-sidebar[folio-split-out] { outline: 2px dashed var(--folio-accent, #7aa2f7); outline-offset: -6px; border-radius: 12px;
++  background-color: color-mix(in srgb, var(--folio-accent, #7aa2f7) 10%, transparent) !important; }
++
++/* ---- Tab Islands (2026-11-27 redesign): a colored frame with a color bar down its side, not a folder ---- */
++.folio-folder.folio-island { position: relative; margin: 4px 0 !important; padding: 2px 0 2px 10px; border-radius: 10px;
++  background: color-mix(in srgb, var(--island) 9%, transparent);
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--island) 38%, transparent);
++  transition: background-color .18s ease, box-shadow .18s ease, padding .18s ease; }
++.folio-island:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--island) 60%, transparent); }
++/* The bar: the island's handle. Click = collapse / open. */
++.folio-island > .folio-island-bar { position: absolute; inset-inline-start: 3px; top: 6px; bottom: 6px; width: 3px; border-radius: 3px;
++  background: var(--island); cursor: pointer; box-shadow: 0 0 8px color-mix(in srgb, var(--island) 45%, transparent);
++  transition: width .15s ease, inset-inline-start .15s ease; }
++.folio-island > .folio-island-bar:hover { width: 5px; inset-inline-start: 2px; }
++/* An island's tabs: no folder tree lines, no indent; the selected one takes the island's color. */
++.folio-island .folio-folder-inner { padding-inline-start: 0 !important; }
++.folio-island .folio-folder-inner > .folio-side-tab::before,
++.folio-island .folio-folder-inner > .folio-side-tab::after { display: none !important; }
++.folio-island .folio-folder-inner > .folio-side-tab[selected] { background: color-mix(in srgb, var(--island) 22%, transparent) !important; }
++/* The head only shows while collapsed: the compact row (site icons + count). */
++/* Shrink and fade, never display:none: the body's height animates in JS, so the head must move with it (no snap). */
++.folio-island:not(.collapsed) > .folio-folder-head { height: 0 !important; padding-block: 0 !important; opacity: 0; overflow: hidden; pointer-events: none; }
++.folio-island > .folio-folder-head { height: 30px !important; padding: 0 8px 0 4px !important; gap: 8px; background: transparent !important;
++  transition: height .24s cubic-bezier(.22, 1, .36, 1), padding .24s cubic-bezier(.22, 1, .36, 1), opacity .16s ease; }
++.folio-island > .folio-folder-head > :is(.folio-folder-icon, .folio-folder-name) { display: none !important; }
++.folio-island > .folio-folder-head > .folio-folder-count { display: block !important; flex: 1; font-size: 12px; color: color-mix(in srgb, var(--island) 55%, var(--folio-text, #fff)); }
++.folio-island-faces { align-items: center; }
++.folio-island-faces > img { width: 16px; height: 16px; border-radius: 4px; background: var(--folio-surface, #222);
++  box-shadow: 0 0 0 2px color-mix(in srgb, var(--island) 14%, var(--folio-bg, #18181b)); }
++.folio-island-faces { gap: 4px; }
++.folio-island.collapsed { padding-block: 0; background: color-mix(in srgb, var(--island) 14%, transparent); }
++/* Icons-only sidebar: just the frame and bar. */
++:root[folio-sidebar-icons] .folio-folder.folio-island { padding-inline-start: 6px; }
++:root[folio-sidebar-icons] .folio-island > .folio-folder-head > .folio-folder-count { display: none !important; }
++/* Right-click menu: the 9 colors. */
++.folio-island-swatches { display: flex; gap: 6px; padding: 8px 10px 6px; }
++.folio-island-swatch { all: unset; width: 18px; height: 18px; border-radius: 6px; background: var(--c); cursor: pointer;
++  box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); transition: transform .12s ease; }
++.folio-island-swatch:hover { transform: scale(1.15); }
++.folio-island-swatch.selected { box-shadow: 0 0 0 2px var(--folio-bg, #18181b), 0 0 0 4px var(--c); }
++/* Sidebar on the right: the island bar sits on the outer (right) edge, mirrored. */
++@media -moz-pref("folio.sidebar.right") {
++  .folio-folder.folio-island { padding: 2px 10px 2px 0; }
++  .folio-island > .folio-island-bar { inset-inline-start: auto; inset-inline-end: 3px; }
++  .folio-island > .folio-island-bar:hover { inset-inline-start: auto; inset-inline-end: 2px; }
++  .folio-island > .folio-folder-head { padding: 0 4px 0 8px !important; }
++  :root[folio-sidebar-icons] .folio-folder.folio-island { padding-inline: 0 6px; }
++}
++/* Icons-only sidebar: an island is a tinted, outlined column; its bar runs along the bottom (still the click target);
++   collapsed, it shows one icon. Same on either side. */
++:root[folio-sidebar-icons] .folio-folder.folio-island { padding: 3px 3px 9px !important; margin: 4px 6px !important;
++  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--island) 55%, transparent); }
++:root[folio-sidebar-icons] .folio-island > .folio-island-bar,
++:root[folio-sidebar-icons] .folio-island > .folio-island-bar:hover { inset-inline: 9px !important; top: auto; bottom: 3px; width: auto; height: 3px; }
++:root[folio-sidebar-icons] .folio-island > .folio-island-bar:hover { height: 4px; }
++:root[folio-sidebar-icons] .folio-island > .folio-folder-head { padding: 0 !important; justify-content: center; }
++:root[folio-sidebar-icons] .folio-island-faces > img + img { display: none; }
++:root[folio-sidebar-icons] .folio-island.collapsed { padding-bottom: 9px !important; }
++/* Light theme: site icons on a light chip, not a dark one. */
++:root[folio-light] .folio-island-faces > img { background: #fff; box-shadow: 0 0 0 2px color-mix(in srgb, var(--island) 18%, #fff); }
++:root[folio-sidebar-icons] #folio-sidebar .folio-island .folio-folder-inner { padding: 0 !important; margin: 0 !important; align-items: center; }
++:root[folio-sidebar-icons] #folio-sidebar .folio-island .folio-side-tab { margin: 1px auto !important; }
++:root[folio-sidebar-icons] #folio-sidebar .folio-island .folio-side-tab[selected] { background: color-mix(in srgb, var(--island) 30%, transparent) !important; }
++:root[folio-sidebar-icons] #folio-sidebar .folio-folder.folio-island { width: 42px; min-width: 42px; box-sizing: border-box; margin: 4px auto !important; }
++/* Stacked and grid splits: Firefox keeps a fixed width on panes from side-by-side (its [width] attribute); ignore it. */
++#tabbrowser-tabpanels[splitview][folio-split="rows"] > .split-view-panel { width: auto !important; flex: 1 1 0 !important; min-width: 0 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > .split-view-panel[width] { width: auto !important; }
++#tabbrowser-tabpanels[splitview]:is([folio-split="rows"], [folio-split="grid"]) > .split-view-panel { max-width: none !important; }
++/* Grid split as a real CSS grid (flex wrapping hid the 3rd pane, 2026-11-27): 2 x 2; with 3 tabs the last one spans
++   the full width. Panes keep their `order` (column N). */
++#tabbrowser-tabpanels[splitview][folio-split="grid"] { display: grid !important; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr;
++  grid-auto-flow: row; gap: 0; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > .split-view-panel { width: auto !important; height: auto !important;
++  min-width: 0 !important; min-height: 0 !important; max-width: none !important; flex: none !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"]:not(:has(> .split-view-panel-active[column="3"])) > .split-view-panel-active[column="2"] { grid-column: 1 / -1; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > :not(.split-view-panel-active) { display: none !important; }
++/* Firefox's deck pins every panel to cell 1/1: place grid panes explicitly. */
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 2 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > .split-view-panel-active[column="1"] { grid-area: 1 / 2 / 2 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > .split-view-panel-active[column="2"] { grid-area: 2 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"] > .split-view-panel-active[column="3"] { grid-area: 2 / 2 / 3 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"]:not(:has(> .split-view-panel-active[column="3"])) > .split-view-panel-active[column="2"] { grid-area: 2 / 1 / 3 / 3 !important; }
++
++/* Downloads in the top row, right after the Sound button (2026-11-28). The pair sits on the left; the auto margin that
++   pushed everything else right moves from the Sound button onto Downloads. Same size as the top-row buttons. */
++:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads { width: 30px; height: 30px; min-width: 30px; border-radius: 8px; opacity: 0.78; }
++:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads:hover { opacity: 1; }
++
++/* A download flying into the Downloads button (FolioSidebar.flyToDownloads). */
++.folio-dl-fly { position: fixed; z-index: 2147483647; width: 56px; height: 56px; pointer-events: none;
++  display: grid; place-items: center; border-radius: 14px;
++  background: color-mix(in srgb, var(--folio-surface, #2a2a33) 85%, transparent);
++  box-shadow: 0 10px 28px rgb(0 0 0 / .35), 0 0 0 1px rgb(255 255 255 / .08) inset; will-change: transform, opacity; }
++.folio-dl-fly > img { width: 36px; height: 36px; }
++
++/* ==== Top row layout, Sammy's order (2026-11-28; drag is archived, see CLAUDE.md "NEXT UP #1") ====
++   Left: Downloads, then pinned extensions. Right: Sound, Back, Forward, Reload (the Sound button's auto margin
++   pushes that group right). Orders are NEGATIVE so they stay before the address bar
++   (order 0, a full line of its own): anything ordered after it wraps onto a line below.
++   Sidebar on the right: the whole row AND the bottom row are mirrored (direction flip keeps each group together). */
++/* Everything else in the top row (pinned extensions, tab list, account...) sits between Downloads and Sound, so the
++   Sound/Back/Forward/Reload group always ends the row. The address bar (order 0) keeps its own line. */
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > :not(#urlbar-container) { order: -60 !important; }
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > #folio-side-downloads { order: -100 !important; }
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > #sidebar-button { order: -50 !important; margin-inline: auto 0 !important; }
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > #back-button { order: -49 !important; }
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > #forward-button { order: -48 !important; }
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > :is(#stop-reload-button, #reload-button) { order: -47 !important; }
++@media -moz-pref("folio.sidebar.right") {
++  :root[folio-sidebar-toolbar] #nav-bar-customization-target,
++  :root[folio-sidebar-toolbar] #folio-sidebar-bottom { direction: rtl; }
++  :root[folio-sidebar-toolbar] #nav-bar-customization-target > *,
++  :root[folio-sidebar-toolbar] #folio-sidebar-bottom > * { direction: ltr; }
++}
++@media -moz-pref("folio.sidebar.right") {
++  /* the menu button is fixed-positioned at the bottom row's right end: mirrored to the left end with the row */
++  :root[folio-sidebar-toolbar] #nav-bar #PanelUI-button { left: calc(var(--folio-sidebar-left, 0px) + 10px) !important; }
++}
++
++/* Extensions button inside the address bar, next to the Zen lotus (folio-zen.js placeExt). Same size as the lotus. */
++#urlbar #unified-extensions-button.folio-urlbar-ext { margin: 0 !important; padding: 0 !important; position: static !important;
++  display: flex !important; align-items: center; justify-content: center; width: 24px; height: 24px; min-width: 24px; }
++#urlbar #unified-extensions-button.folio-urlbar-ext > .toolbarbutton-icon { width: 16px !important; height: 16px !important;
++  padding: 0 !important; margin: 0 !important; opacity: .72; background: none !important; }
++#urlbar #unified-extensions-button.folio-urlbar-ext:hover > .toolbarbutton-icon { opacity: 1; }
++#urlbar #unified-extensions-button.folio-urlbar-ext > .toolbarbutton-text { display: none !important; }
++
++/* ==== Only these in the sidebar's rows (Sammy, 2026-11-28: "delete every icon other than these") ====
++   Top row: Downloads, Sound, Back, Forward, Reload (+ the address bar with its shield, Zen lotus and Extensions).
++   Bottom row: Settings, the spaces, the menu. Anything else (pinned extensions, tab list, account, uBlock...) is hidden;
++   extensions stay one click away in the Extensions panel next to the Zen lotus. */
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > :not(#folio-side-downloads, #sidebar-button, #back-button, #forward-button, #stop-reload-button, #reload-button, #urlbar-container, .unified-extensions-item, .webextension-browser-action) { display: none !important; }
++/* PINNED extensions are the user's own choice, so they always show: in the top row, right after Downloads (Sammy)
++   (2026-11-28: pinning Proton hid it everywhere). Negative order keeps them on the top line, before the address bar. */
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > :is(.unified-extensions-item, .webextension-browser-action) { order: -90 !important; }
++:root[folio-sidebar-toolbar] #nav-bar-overflow-button { display: none !important; }
++:root[folio-sidebar-toolbar] #folio-sidebar-bottom > :not(#folio-side-settings, #folio-spaces, #folio-side-menu, spacer) { display: none !important; }
++/* Settings > Toolbar buttons > Extensions must still hide it in the address bar (the rule above forces display:flex). */
++@media -moz-pref("folio.hide.extensions") { #urlbar #unified-extensions-button.folio-urlbar-ext { display: none !important; } }
++/* If Sound is hidden, the FIRST VISIBLE button of the right group takes the push-right margin (Back/Forward hide while
++   disabled). They are neighbours in a fixed order (Folio places its own buttons first, see folio-sidebar.js). */
++@media -moz-pref("folio.hide.sidebarbtn") {
++  :root[folio-sidebar-toolbar] #nav-bar-customization-target > #back-button:not([disabled]),
++  :root[folio-sidebar-toolbar] #nav-bar-customization-target > #back-button[disabled] + #forward-button:not([disabled]),
++  :root[folio-sidebar-toolbar] #nav-bar-customization-target > #back-button[disabled] + #forward-button[disabled] + #stop-reload-button {
++    margin-inline-start: auto !important; }
++}
++
++/* At most 2 pinned extensions in the top row (Sammy): a 3rd shows nowhere here; folio-sidebar.js moves it back into the
++   Extensions panel shortly after. */
++:root[folio-sidebar-toolbar] #nav-bar-customization-target > .webextension-browser-action ~ .webextension-browser-action ~ .webextension-browser-action { display: none !important; }
++
++/* ==== Windows: window buttons get their own corner row (2026-11-28, found on Sammy's PC after beta 1) ====
++   With the custom title bar, Firefox puts the minimise/maximise/close buttons (138 px) INTO the toolbar row. In the narrow
++   sidebar layout they squeezed the address bar and the buttons to almost nothing (110 px of 248 reproduced on Linux by forcing
++   the buttons on). They are taken out of the flow, pinned to the toolbar's top corner, and the toolbar starts below them.
++   The empty strip is part of the toolbar, so the window still drags from it. Icons-only mode uses the top bar and is unaffected. */
++@media (-moz-platform: windows) {
++  :root[folio-sidebar-toolbar][customtitlebar]:not([folio-sidebar-icons]) #navigator-toolbox[tabs-hidden] > #nav-bar > .titlebar-buttonbox-container {
++    position: absolute !important; top: 0; inset-inline-end: 0; order: 0; z-index: 6; }
++  :root[folio-sidebar-toolbar][customtitlebar]:not([folio-sidebar-icons]) #navigator-toolbox[tabs-hidden] > #nav-bar > .titlebar-spacer { display: none !important; }
++  :root[folio-sidebar-toolbar][customtitlebar]:not([folio-sidebar-icons]) #nav-bar { padding-top: 38px !important; }
++}
++
++/* No profile / account button in the toolbar for now (Sammy 2026-11-28); Sync stays in Settings. */
++#fxa-toolbar-menu-button { display: none !important; }
++
++
++/* ---- Folio: no "under remote control" cue (2026-12-01, Sammy) ----
++   Firefox stripes the address bar red and shows a robot while Marionette runs. In Folio that is only the user's own
++   Claude-control setting (folio.ai.control), so the cue is just noise. */
++:root[remotecontrol] #remote-control-box { display: none !important; }
++:root[remotecontrol] #urlbar > .urlbar-background { background-image: none !important; }
++
++/* ---- Folio: the menu (≡) at the right end of the sidebar's bottom row in EVERY layout (2026-12-01, Sammy) ----
++   It was only there in Vertical and the Compact peek; Horizontal and Island left the right end empty and the space
++   dots off-centre. The top bar's own menu button stays where it is. */
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar #folio-side-menu { display: flex !important; order: 99; margin: 0 !important; }
++/* The bottom row is three columns, so the spaces are ALWAYS exactly centred whatever the widths (2026-12-01, Sammy: "they should
++   ALWAYS be centered"). The old flex row had two stretchy <spacer>s (Vertical hides them, the other layouts did not) that pushed
++   the spaces ~46 px right. Vertical keeps its own arrangement. */
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom { display: grid !important; grid-template-columns: 1fr auto 1fr; align-items: center; justify-content: stretch !important; gap: 0 !important; }
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom::after { display: none !important; }
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom > spacer { display: none !important; }
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom > #folio-side-settings { grid-column: 1; justify-self: start; }
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom > #folio-spaces { grid-column: 2; justify-self: center; margin: 0 !important; }
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom > #folio-side-menu { grid-column: 3; justify-self: end; }
++
++/* ---- Folio: Island layout (folio.island) ----
++   The sidebar stays; the top bar is replaced by a floating pill, centered over the page like Zen's Ctrl+T search.
++   Idle: a small pill (favicon + address). Wide while used: the address bar has focus or results, the pointer is on it,
++   or for ~2 s after a tab switch / navigation (folio-island-awake, set in folio-drag.js). left + width animate together. */
++:root[folio-island] {
++  --folio-island-w: 300px;
++  --folio-island-pad: 6px;
++}
++:root[folio-island]:is([folio-island-awake], [folio-island-peek], :has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) {
++  --folio-island-w: min(640px, calc(100vw - 48px));
++}
++:root[folio-island] #navigator-toolbox {
++  position: fixed !important;
++  top: 10px;
++  left: calc(var(--folio-island-cx, 50vw) - var(--folio-island-w) / 2);
++  width: var(--folio-island-w);
++  z-index: 20;
++  background: transparent !important;
++  border: none !important;
++  overflow: visible !important; /* Firefox clips the toolbox: that cut the pill's shadow to a box */
++  transition: left 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), top 260ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease;
++}
++/* Idle = gone. It slides up and fades out; an invisible strip at the top centre brings it back. */
++:root[folio-island]:not([folio-island-awake], [folio-island-peek]):not(:has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) #navigator-toolbox {
++  top: -80px; opacity: 0; pointer-events: none;
++}
++#folio-island-edge { display: none; }
++:root[folio-island] #folio-island-edge {
++  display: block; position: fixed; top: 0; left: calc(var(--folio-island-cx, 50vw) - 190px); width: 380px; height: 8px; z-index: 19;
++}
++:root[folio-island] #nav-bar {
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 82%, transparent) !important;
++  -moz-window-dragging: no-drag;
++  backdrop-filter: blur(24px) saturate(1.4);
++  border: none !important;
++  border-radius: 999px !important;
++  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1) !important;
++  padding: var(--folio-island-pad) !important;
++  min-height: 0 !important;
++  --urlbar-container-min-width: 0px;
++}
++/* Nothing is left above the page, so the card gets an even gap all around. */
++:root[folio-island] #tabbrowser-tabbox { margin: 8px 8px 8px 2px; }
++/* The pill holds the address bar only; the buttons appear next to it while it is wide. */
++:root[folio-island] #nav-bar #urlbar-container { margin: 0 !important; flex: 1 1 auto !important; width: auto !important; max-width: none !important; min-width: 0 !important; }
++:root[folio-island] #nav-bar toolbarspring,
++:root[folio-island] #nav-bar #vertical-spacer,
++:root[folio-island] #nav-bar #PanelUI-button { display: none !important; }
++:root[folio-island] #nav-bar-customization-target { padding: 0 !important; column-gap: 2px; }
++:root[folio-island]:not([folio-island-awake]):not(:has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) #nav-bar-customization-target > :not(#urlbar-container) { display: none !important; }
++:root[folio-island] #urlbar > .urlbar-background {
++  border: none !important; outline: none !important; box-shadow: none !important; border-radius: 999px !important;
++  background: rgb(var(--folio-ink, 255 255 255) / 0.08) !important; /* soft field, like the sidebar's address bar */
++}
++:root[folio-island] #urlbar { --urlbar-min-height: 34px; }
++:root[folio-island] #urlbar[focused] > .urlbar-background {
++  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--folio-accent) 75%, transparent) !important;
++}
++/* Idle: only favicon + address; the lock, shield and page buttons wait until the pill is used. */
++:root[folio-island]:not(:has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) #urlbar :is(#identity-box, #tracking-protection-icon-container, #page-action-buttons) { opacity: 0; }
++:root[folio-island] #urlbar :is(#identity-box, #tracking-protection-icon-container, #page-action-buttons) { transition: opacity 160ms ease; }
++:root[folio-island] #urlbar:not([focused]) #urlbar-input { text-align: center; }
++/* The identity label ("Proton VPN Browser Extension", "Not Secure", site names) must never squeeze the address to 0 px:
++   it is hidden while the pill is idle (warnings for insecure pages stay) and capped when the pill is wide. */
++:root[folio-island] #identity-box { min-width: 0; flex-shrink: 1; }
++:root[folio-island] #identity-icon-label { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
++:root[folio-island]:not(:has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])):not([folio-island-awake]) #identity-box:not(.notSecure, .notSecureText, .mixedActiveContent, .certErrorPage) #identity-icon-label { display: none; }
++:root[folio-island] #urlbar-input { min-width: 60px; }
++/* The results list is as wide as the open pill and drops straight under it. */
++:root[folio-island] #nav-bar { anchor-name: --folio-pill; }
++:root[folio-island] .urlbarView:popover-open {
++  position-anchor: --folio-pill !important;
++  position-area: block-end center !important;
++  justify-self: center !important;
++  inset-inline: auto !important;
++  width: anchor-size(--folio-pill width) !important;
++  margin-top: 8px !important;
++  border-radius: 18px;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white) !important;
++  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.08) !important;
++  animation: folio-results-in 150ms cubic-bezier(0.2, 0, 0, 1);
++}
++@media (prefers-reduced-motion: reduce) { :root[folio-island] #navigator-toolbox { transition: none; } }
++
++/* Island glass (2026-12-01, Sammy: "square, with the background showing next to it"). Wallpaper mode paints the wallpaper onto
++   #navigator-toolbox (a rectangle as big as the pill) and see-through + wallpaper clears the bar completely, so the pill showed as
++   a box or not at all. The toolbox now clips to the pill's shape, and see-through gets its own light tint. The long attribute chain only
++   raises specificity above those older, more specific wallpaper rules. */
++:root[folio-island][folio-island][folio-island][folio-island][folio-island] #navigator-toolbox { border-radius: 999px; }
++:root[folio-island][folio-island][folio-island][folio-island][folio-island][folio-seethrough] #nav-bar {
++  background-color: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 34%, transparent) !important;
++  background-image: none !important;
++  -moz-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: blur(18px) saturate(1.3) !important;
++}
++
++
++/* ---- Spaces follow the wallpaper (2026-12-01, Sammy): no fixed purple/blue. The name header's icon wears the accent too,
++   and the colour picker has an "Auto" swatch (a rainbow: it takes the wallpaper's colours). ---- */
++#folio-space-name .folio-space-name-icon { color: var(--folio-accent); opacity: 1; }
++.folio-swatch-auto { background: conic-gradient(from 200deg, #f7a27a, #f7e27a, #7af7b2, #7aa2f7, #b07af7, #f77ab8, #f7a27a) !important; }
++
++/* ---- Folio Downloads as a popup (2026-12-02): the sidebar's own Downloads view, under the toolbar button, when the
++   sidebar is hidden or collapsed (folio-sidebar.js FolioSidebar.downloadsPopup). Same classes as the sidebar view. ---- */
++#folio-downloads-popup {
++  --panel-background: color-mix(in srgb, var(--folio-sidebar-bg, #1b1a22) 90%, black);
++  --panel-color: var(--folio-text, #f2f0f6);
++  --panel-border-color: color-mix(in srgb, var(--folio-accent, #9d8cff) 35%, transparent);
++  --panel-border-radius: 16px;
++  --panel-padding: 0;
++}
++#folio-downloads-popup-view {
++  box-sizing: border-box; width: 380px; max-height: min(560px, 72vh);
++  display: flex; flex-direction: column; gap: 8px; padding: 12px;
++  color: var(--folio-text, #f2f0f6); font-size: 13px;
++}
++#folio-downloads-popup-view .folio-view-list { max-height: 260px; }
 --- a/browser/themes/shared/sidebar/firefox.svg
 +++ b/browser/themes/shared/sidebar/firefox.svg
 @@ -1,6 +1,5 @@
@@ -2755,6 +3389,15 @@
 +  <path fill-rule="evenodd" d="M9 2.5H23a1.5 1.5 0 0 1 1.5 1.5V7.5A1.5 1.5 0 0 1 23 9H2.5V8.5C2.5 4.9 5.4 2.5 9 2.5ZM15.6 4.6a.6.6 0 0 0-.6.6v1.6c0 .33.27.6.6.6h.8a.6.6 0 0 0 .6-.6V5.2a.6.6 0 0 0-.6-.6ZM18.6 4.6a.6.6 0 0 0-.6.6v1.6c0 .33.27.6.6.6h.8a.6.6 0 0 0 .6-.6V5.2a.6.6 0 0 0-.6-.6ZM21.6 4.6a.6.6 0 0 0-.6.6v1.6c0 .33.27.6.6.6h.8a.6.6 0 0 0 .6-.6V5.2a.6.6 0 0 0-.6-.6Z"/>
 +  <path d="M2.5 16.5C2.5 13 5.2 10.5 8.5 10.5H19a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 1-1.5 1.5H8.5V23a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 23Z"/>
  </svg>
+--- a/build/application.ini.in
++++ b/build/application.ini.in
+@@ -52,5 +52,5 @@
+ 
+ #if MOZ_UPDATER
+ [AppUpdate]
+-URL=https://@MOZ_APPUPDATE_HOST@/update/6/%PRODUCT%/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/%LOCALE%/%CHANNEL%/%OS_VERSION%/%SYSTEM_CAPABILITIES%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/update.xml
++URL=https://folio-browser.github.io/update/%CHANNEL%/%BUILD_TARGET%/update.xml
+ #endif
 --- a/build/moz.configure/android-sdk.configure
 +++ b/build/moz.configure/android-sdk.configure
 @@ -240,10 +240,14 @@
@@ -2790,7 +3433,7 @@
      new Item(
        "http://localhost:8000/index.html?startAutomatically=true",
 -      extendedTimeout,
-+      6 * 60 * 1000, // Folio: full 10 iterations on the slow instrumented build (2 min cut it short)
++      extendedTimeout, // Folio 2026-12-06: back to Mozilla default 2 min (6 min grew the training browser to 8+ GB, builds OOM-killed)
        "benchmark"
      ),
      new Item(
@@ -2832,6 +3475,21 @@
  }
  
  namespace {
+@@ -2377,6 +2383,14 @@
+ /* static */
+ bool Navigator::Webdriver() {
+ #ifdef ENABLE_WEBDRIVER
++  // Folio (2026-11-27): Claude control (folio.ai.control) runs Marionette in the user's own everyday browser. Firefox
++  // then reports navigator.webdriver = true to every page, and Cloudflare's "confirm you're human" check loops forever
++  // on it (ChatGPT, Discord, shops...). This is a real person's browser, not a test bot, so while Claude control is on
++  // the flag stays hidden from websites. folio.ai.hideWebdriver = false restores Firefox's behaviour.
++  if (Preferences::GetBool("folio.ai.control", false) &&
++      Preferences::GetBool("folio.ai.hideWebdriver", true)) {
++    return false;
++  }
+   nsCOMPtr<nsIMarionette> marionette = do_GetService(NS_MARIONETTE_CONTRACTID);
+   if (marionette) {
+     bool isBrowserAutomationRunning = false;
 --- a/dom/base/nsPluginArray.cpp
 +++ b/dom/base/nsPluginArray.cpp
 @@ -3,6 +3,8 @@
@@ -3151,6 +3809,19 @@
  
    enum nsPresContextType : uint8_t {
      eContext_Galley,        // unpaginated screen presentation
+--- a/memory/build/Constants.h
++++ b/memory/build/Constants.h
+@@ -42,6 +42,10 @@
+ #endif
+ 
+ #ifndef XP_WIN
++// Folio (2026-12-03): pull in the system's MADV_* definitions BEFORE overriding MADV_FREE. Without this, unified builds
++// include this header first (BaseAlloc.cpp) and <sys/mman.h> later (Chunk.cpp), which silently redefines MADV_FREE to 8:
++// purged pages then stayed in RSS until memory pressure (measured: 126 MB of "LazyFree" across 9 tabs).
++#  include <sys/mman.h>
+ // Newer Linux systems support MADV_FREE, but we're not supporting
+ // that properly. bug #1406304.
+ #  if defined(XP_LINUX) && defined(MADV_FREE)
 --- a/modules/libpref/init/StaticPrefList.yaml
 +++ b/modules/libpref/init/StaticPrefList.yaml
 @@ -18456,6 +18456,13 @@
@@ -3188,6 +3859,35 @@
  
          driver = command_context._spawn(BuildDriver)
          return driver.build(
+--- a/remote/components/Marionette.sys.mjs
++++ b/remote/components/Marionette.sys.mjs
+@@ -163,6 +163,12 @@
+         Services.obs.removeObserver(this, topic);
+ 
+         this.enabled = subject.handleFlag("marionette", false);
++        // Folio (2026-11-27): Settings > Privacy and security > "Let Claude control Folio" turns this on at the next
++        // start, with no command-line flags (same on Linux and Windows). Off by default; the striped robot address bar
++        // shows while it is on. RemoteAgent.sys.mjs reads the same pref for WebDriver BiDi.
++        if (!this.enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++          this.enabled = true;
++        }
+ 
+         if (this.enabled) {
+           // Add annotation to crash report to indicate whether
+--- a/remote/components/RemoteAgent.sys.mjs
++++ b/remote/components/RemoteAgent.sys.mjs
+@@ -212,6 +212,11 @@
+       enabled = cmdLine.handleFlag("remote-debugging-port", false);
+     }
+ 
++    // Folio: "Let Claude control Folio" (folio.ai.control) starts WebDriver BiDi on its default port too (see Marionette).
++    if (!enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++      enabled = true;
++    }
++
+     return enabled;
+   }
+ 
 --- a/services/settings/RemoteSettingsClient.sys.mjs
 +++ b/services/settings/RemoteSettingsClient.sys.mjs
 @@ -1074,6 +1074,11 @@
@@ -3215,6 +3915,89 @@
      if (
        (lazy.isRunningTests || Cu.isInAutomation) &&
        this.SERVER_URL == "data:,#remote-settings-dummy/v1"
+--- a/testing/profiles/profileserver/user.js
++++ b/testing/profiles/profileserver/user.js
+@@ -8,3 +8,7 @@
+ user_pref("dom.timeout.enable_budget_timer_throttling", false);
+ // Turn off update
+ user_pref("app.update.disabledForTesting", true);
++// Folio 2026-12-06: Folio Pages (built-in Dark Reader) off during PGO training. On the talos style-cache pages (1000 shadow
++// stylesheets) the slow instrumented build cannot keep up with Dark Reader's rewrites: its content process grew to 8+ GB and
++// OOM-killed every build since 2026-12-05. Dark Reader is JS (PGO trains C++), so nothing is lost. Release Folio is fine there.
++user_pref("folio.pages.enabled", false);
+--- a/third_party/zucchini/chromium/components/zucchini/zucchini_integration.cc
++++ b/third_party/zucchini/chromium/components/zucchini/zucchini_integration.cc
+@@ -2,6 +2,11 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++// Folio (2026-11-28): the system clang 23.1.4 refuses `__try` around objects with destructors ("'__try' is not permitted in
++// functions that require object unwinding", even with /EHa), so the SEH page-error filter is switched off here, the same
++// way Mozilla's own builds without SEH do. Cost: an I/O error on a memory-mapped update file crashes the updater instead of
++// returning a clean error. Revert with a clang that supports it.
++#undef HAVE_SEH_EXCEPTIONS
+ #include "components/zucchini/zucchini_integration.h"
+ 
+ #include <stdint.h>
+@@ -110,7 +115,7 @@
+                          base::File new_file,
+                          const FileNames& names,
+                          bool force_keep) {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+   ExceptionFilterHelper exception_filter_helper;
+   __try {
+ #endif
+@@ -120,7 +125,7 @@
+                  << mapped_patch.error();
+       return status::kStatusFileReadError;
+     }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+     exception_filter_helper.AddRange(
+         {mapped_patch.data(), mapped_patch.length()});
+ #endif
+@@ -137,7 +142,7 @@
+                  << mapped_old.error();
+       return status::kStatusFileReadError;
+     }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+     exception_filter_helper.AddRange({mapped_old.data(), mapped_old.length()});
+ #endif
+ 
+@@ -154,7 +159,7 @@
+     if (force_keep) {
+       mapped_new.Keep();
+     }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+     exception_filter_helper.AddRange({mapped_new.data(), mapped_new.length()});
+ #endif
+ 
+@@ -168,7 +173,7 @@
+     // Successfully patch |mapped_new|. Explicitly request file to be kept.
+     return mapped_new.Keep() ? status::kStatusSuccess
+                              : status::kStatusFileWriteError;
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+   } __except (exception_filter_helper.FilterPageError(
+       GetExceptionInformation()->ExceptionRecord)) {
+     LOG(ERROR) << "EXCEPTION_IN_PAGE_ERROR while "
+--- a/third_party/zucchini/moz_zucchini.cc
++++ b/third_party/zucchini/moz_zucchini.cc
+@@ -4,6 +4,11 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++// Folio (2026-11-28): the system clang 23.1.4 refuses `__try` around objects with destructors ("'__try' is not permitted in
++// functions that require object unwinding", even with /EHa), so the SEH page-error filter is switched off here, the same
++// way Mozilla's own builds without SEH do. Cost: an I/O error on a memory-mapped update file crashes the updater instead of
++// returning a clean error. Revert with a clang that supports it.
++#undef HAVE_SEH_EXCEPTIONS
+ #include "mozilla/moz_zucchini.h"
+ 
+ #include "absl/types/optional.h"
 --- a/toolkit/components/content-classifier/content_classifier_engine/Cargo.toml
 +++ b/toolkit/components/content-classifier/content_classifier_engine/Cargo.toml
 @@ -8,6 +8,7 @@
@@ -3568,6 +4351,52 @@
    // This rebuilds the given features,
    // according to that preference snapshot. This also means that features that
    // aren't referenced by the current pref snapshot are going to have their
+--- a/toolkit/components/content-classifier/etp_engine/src/cosmetic_filter_cache.rs
++++ b/toolkit/components/content-classifier/etp_engine/src/cosmetic_filter_cache.rs
+@@ -239,7 +239,10 @@
+ 
+         let mut specific_hide_selectors = HashSet::new();
+         let mut procedural_actions = HashSet::new();
+-        let mut script_injections = HashMap::<&str, PermissionMask>::new();
++        // Folio 2026-12-04: a Vec keeps filter-list order. The HashMap gave a new random scriptlet order on every page load,
++        // so the per-process compiled-script cache never hit and order-dependent scriptlets behaved differently per load.
++        let mut script_injections: Vec<(&str, PermissionMask)> = Vec::new();
++        let mut script_index = HashMap::<&str, usize>::new();
+         let mut exceptions = HashSet::new();
+ 
+         let mut except_all_scripts = false;
+@@ -277,10 +280,13 @@
+             if let Some(script_iterator) = hostname_inject_script_view.get(**hash) {
+                 for encoded_script in script_iterator {
+                     let (permission, script) = decode_script_with_permission(encoded_script);
+-                    script_injections
+-                        .entry(script)
+-                        .and_modify(|entry| *entry |= permission)
+-                        .or_insert(permission);
++                    match script_index.get(script) {
++                        Some(&i) => script_injections[i].1 |= permission,
++                        None => {
++                            script_index.insert(script, script_injections.len());
++                            script_injections.push((script, permission));
++                        }
++                    }
+                 }
+             }
+ 
+@@ -319,11 +325,12 @@
+                         if script.is_empty() {
+                             except_all_scripts = true;
+                             script_injections.clear();
++                            script_index.clear();
+                         }
+                         if except_all_scripts {
+                             continue;
+                         }
+-                        script_injections.remove(script);
++                        script_injections.retain(|(s, _)| *s != script);
+                     }
+                 }
+             }
 --- a/toolkit/components/content-classifier/nsIContentClassifierService.idl
 +++ b/toolkit/components/content-classifier/nsIContentClassifierService.idl
 @@ -108,6 +108,22 @@
@@ -4124,6 +4953,45 @@
      annotateEnvironment();
      lazy.TelemetryEnvironment.registerChangeListener(
        "CrashAnnotator",
+--- a/toolkit/content/net-error-card.mjs
++++ b/toolkit/content/net-error-card.mjs
+@@ -50,6 +50,15 @@
+   "browser.netError.illustration.enabled",
+   true
+ );
++// Folio (2026-12-05): the error page shows the new tab's F, tinted with the window's accent (folio.ui.palette).
++const FOLIO_ACCENT = (() => {
++  try {
++    const c = JSON.parse(RPMGetStringPref("folio.ui.palette") || "{}").accent;
++    return /^#[0-9a-f]{3,8}$/i.test(c || "") ? c : "";
++  } catch (e) {
++    return "";
++  }
++})();
+ // The only value of the parent's action vocabulary this page has to recognize,
+ // meaning no CTA. It is duplicated rather than imported because the vocabulary
+ // lives in URLKeywordAnalyzer, which is chrome-only, and this module runs in the
+@@ -198,6 +207,9 @@
+ 
+   connectedCallback() {
+     super.connectedCallback();
++    if (FOLIO_ACCENT) {
++      this.style.setProperty("--folio-accent", FOLIO_ACCENT);
++    }
+     this.init();
+   }
+ 
+@@ -1430,7 +1442,9 @@
+       >
+         ${ILLUSTRATION_ENABLED
+           ? html`<div class="img-container">
+-              <img src=${src} class=${ifDefined(className)} alt=${alt} />
++              ${src === NET_ERROR_ILLUSTRATIONS.securityError.src
++                ? html`<div class="folio-mark" role="img" aria-label=${alt}></div>`
++                : html`<img src=${src} class=${ifDefined(className)} alt=${alt} />`}
+             </div>`
+           : null}
+         <div class="container">${this.containerContentTemplate(title)}</div>
 --- a/toolkit/locales/en-US/toolkit/about/aboutHttpsOnlyError.ftl
 +++ b/toolkit/locales/en-US/toolkit/about/aboutHttpsOnlyError.ftl
 @@ -7,7 +7,7 @@
@@ -4151,32 +5019,118 @@
  
  # View" can be localized, “Firefox” must be treated as a brand
  # and kept in English.
+--- a/toolkit/locales/en-US/toolkit/neterror/netError.ftl
++++ b/toolkit/locales/en-US/toolkit/neterror/netError.ftl
+@@ -283,7 +283,7 @@
+ fp-neterror-invalid-header-value-intro = <strong>{ $hostname }</strong> sent back a header with empty characters not allowed by web security standards.
+ fp-neterror-content-encoding-intro = The page you are trying to view cannot be shown because it uses an invalid or unsupported form of compression.
+ fp-neterror-coop-coep-intro = { -brand-short-name } didn’t load this page because it looks like the security configuration doesn’t match the previous page.
+-fp-neterror-blocked-by-policy-intro = Your organization has blocked access to this page or website.
++fp-neterror-blocked-by-policy-intro = { -brand-short-name } blocked this site.
+ fp-neterror-http-auth-disabled-intro = Someone pretending to be the site could try to steal things like your username, password, or email.
+ fp-neterror-http-auth-disabled-secure-connection = This site requires a secure connection, and you can’t add an exception to visit it.
+ 
+--- a/toolkit/modules/RemotePageAccessManager.sys.mjs
++++ b/toolkit/modules/RemotePageAccessManager.sys.mjs
+@@ -58,6 +58,8 @@
+         "browser.netError.searchCTA.enabled",
+         "browser.netError.illustration.enabled",
+       ],
++      // Folio (2026-12-05): the window's accent color only, so the error page's F matches the new tab.
++      RPMGetStringPref: ["folio.ui.palette"],
+       RPMGetIntPref: [
+         "security.dialog_enable_delay",
+         "services.settings.clock_skew_seconds",
+@@ -147,6 +149,8 @@
+         "browser.netError.searchCTA.enabled",
+         "browser.netError.illustration.enabled",
+       ],
++      // Folio (2026-12-05): the window's accent color only, so the error page's F matches the new tab.
++      RPMGetStringPref: ["folio.ui.palette"],
+       RPMGetHostForDisplay: ["*"],
+       RPMGetInnermostAsciiHost: ["*"],
+       RPMGetHttpResponseHeader: ["*"],
+--- a/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
++++ b/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
+@@ -4399,6 +4399,10 @@
+       return null;
+     }
+ 
++    // Folio (2026-11-27): Proton VPN ships with Folio like uBlock, but installed switched OFF, so it never opens a tab,
++    // sends a notification or contacts Proton until you enable it in Extensions and themes.
++    // 2026-12-02: Proton VPN removed from Folio entirely (no longer in distribution/extensions).
++
+     // Install the add-on
+     addon.sourceBundle = location.installer.installAddon({
+       id,
+@@ -4950,6 +4954,12 @@
+         addon.userDisabled = false;
+       }
+     }
++    // Folio: WhatsApp Audio Stickers is built in but starts switched OFF (Sammy, 2026-11-27). A later version update keeps
++    // whatever the user chose: only a first install sets it.
++    if (addon.id === "whatsapp-audio-stickers@karabala10" &&
++        !(await XPIExports.XPIDatabase.getAddonInLocation(addon.id, XPIExports.XPIInternal.BuiltInLocation.name))) {
++      addon.userDisabled = true;
++    }
+     await this._activateAddon(addon);
+     return addon.wrapper;
+   },
 --- a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
 +++ b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
-@@ -2791,6 +2791,20 @@
+@@ -2791,6 +2791,16 @@
          );
        }
  
-+      // Folio: built-in site skins (retheme web apps from the Folio wallpaper). Bump the version with the manifest.
++      // Folio: site theming (Folio Pages, the WhatsApp skin) is native now (FolioPages.sys.mjs window actor), no add-ons.
 +      if (AppConstants.platform != "android") {
++        // WhatsApp Audio Stickers (MIT, KaraBala10): ships OFF, the user turns it on in Extensions and themes.
 +        this.maybeInstallBuiltinAddon(
-+          "site-skins@folio.browser",
-+          "1.0.3",
-+          "resource://folio-skins/"
-+        );
-+        this.maybeInstallBuiltinAddon(
-+          "site-pages@folio.browser",
-+          "1.2.2",
-+          "resource://folio-pages/"
++          "whatsapp-audio-stickers@karabala10",
++          "1.0.0",
++          "resource://folio-stickers/"
 +        );
 +      }
 +
        resolveProviderReady(Promise.all(this.startupPromises));
  
        if (AppConstants.MOZ_CRASHREPORTER) {
+--- a/toolkit/mozapps/update/updater/moz.build
++++ b/toolkit/mozapps/update/updater/moz.build
+@@ -108,8 +108,9 @@
+ dep2_cert.script = "gen_cert_header.py:create_header"
+ 
+ if CONFIG["MOZ_UPDATE_CHANNEL"] in ("beta", "release", "esr"):
+-    primary_cert.inputs += ["release_primary.der"]
+-    secondary_cert.inputs += ["release_secondary.der"]
++    # Folio: updates are signed with Folio's own keys (~/.folio-signing on the release machine), never Mozilla's.
++    primary_cert.inputs += ["folio_primary.der"]
++    secondary_cert.inputs += ["folio_secondary.der"]
+ elif CONFIG["MOZ_UPDATE_CHANNEL"] in (
+     "nightly",
+     "aurora",
+--- a/toolkit/mozapps/update/UpdateService.sys.mjs
++++ b/toolkit/mozapps/update/UpdateService.sys.mjs
+@@ -5498,6 +5498,16 @@
+       throw Components.Exception("", Cr.NS_ERROR_INVALID_ARG);
+     }
+ 
++    // Folio: Settings > Privacy and security > "Check for Folio updates". Off = no automatic checks at all;
++    // "Check for updates" pressed by hand (a foreground check) still works.
++    if (
++      checkType == Ci.nsIUpdateChecker.BACKGROUND_CHECK &&
++      !Services.prefs.getBoolPref("folio.updates.check", true)
++    ) {
++      LOG("CheckerService:getUpdateURL - automatic checks are off (folio.updates.check)");
++      return null;
++    }
++
+     let url = Services.appinfo.updateURL;
+     let updatePin;
+ 
 --- a/toolkit/themes/shared/aboutNetError.css
 +++ b/toolkit/themes/shared/aboutNetError.css
-@@ -353,3 +353,13 @@
+@@ -353,3 +353,26 @@
      background-position-x: right;
    }
  }
@@ -4190,6 +5144,29 @@
 +@media (max-width: 640px) { .img-container > img, .img-container > img.no-connection { margin-inline-end: 0 !important; margin-block-end: 20px !important; } }
 +/* Centered in the page like the new tab's logo and clock. */
 +body.felt-privacy-body { justify-content: center !important; padding-block: 0 !important; }
++
++/* Folio (2026-12-05): like the new tab: the F (150 px, the window's accent) ABOVE the text, both centered.
++   Before, a fixed lavender/orange picture sat small and left of the text. */
++.felt-privacy-container { flex-direction: column !important; align-items: center !important; }
++.felt-privacy-container > .container { width: fit-content !important; max-width: min(640px, 92vw); }
++#error-title, #error-intro { text-align: center; }
++.img-container > img, .img-container > img.no-connection { margin-inline-end: 0 !important; margin-block-end: 20px !important; }
++.folio-mark {
++  width: 150px; height: 150px; margin-block-end: 28px;
++  mask: url("chrome://global/skin/illustrations/folio-mark.svg") center / contain no-repeat;
++  background: linear-gradient(135deg, color-mix(in srgb, var(--folio-accent, #9d8cff) 55%, white) 0%,
++    color-mix(in srgb, var(--folio-accent, #9d8cff) 80%, transparent) 55%, color-mix(in srgb, var(--folio-accent, #9d8cff) 90%, black) 100%);
++}
+--- a/toolkit/themes/shared/desktop-jar.inc.mn
++++ b/toolkit/themes/shared/desktop-jar.inc.mn
+@@ -157,6 +157,7 @@
+   skin/classic/global/icons/warning-fill-12.svg            (../../shared/icons/warning-fill-12.svg)
+   skin/classic/global/illustrations/about-license.svg      (../../shared/illustrations/about-license.svg)
+   skin/classic/global/illustrations/security-error.svg     (../../shared/illustrations/security-error.svg)
++  skin/classic/global/illustrations/folio-mark.svg     (../../shared/illustrations/folio-mark.svg)
+   skin/classic/global/illustrations/shield-check.svg       (../../shared/illustrations/shield-check.svg)
+   skin/classic/global/illustrations/shield-alert.svg       (../../shared/illustrations/shield-alert.svg)
+   skin/classic/global/illustrations/no-connection.svg      (../../shared/illustrations/no-connection.svg)
 --- a/toolkit/themes/shared/illustrations/kit-concerned.svg
 +++ b/toolkit/themes/shared/illustrations/kit-concerned.svg
 @@ -1,4 +1,12 @@

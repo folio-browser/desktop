@@ -1,0 +1,249 @@
+/* Folio Pages, native (2026-12-01). Replaces the two built-in add-ons "Folio Pages" and "Folio Site Skins".
+ *
+ * Why native: the add-ons cost an extension-process background page (Less, a color library, 36 compiled styles) plus Dark Reader
+ * injected into EVERY frame of EVERY page. Here the pieces run only when needed and nothing stays resident:
+ *   - the palette comes straight from Folio's own prefs (no bridge, no socket);
+ *   - a site's Catppuccin style is compiled on its first visit, in a throw-away windowless browser (~20-100 ms) and kept in memory;
+ *   - a page only gets what it needs: a ready stylesheet (known sites), Dark Reader (everything else, loaded lazily),
+ *     or the WhatsApp skin. See FolioPagesChild.sys.mjs.
+ * Prefs: folio.pages.enabled (default true), folio.pages.disabledHosts (JSON array of host names). */
+const { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+
+const RES = "resource://folio-pages/";
+const SKIN = "resource://folio-skins/";
+const PREF_WALL = "folio.theme.wallpaper.path";
+const PREF_PAL = "folio.theme.palette";
+const PREF_SEE = "folio.seethrough.active";
+const PREF_ON = "folio.pages.enabled";
+const PREF_HOSTS = "folio.pages.disabledHosts";
+// With see-through but no palette published yet: a neutral silver, never Folio's old purple.
+const FALLBACK = { accent: "#d4d4d8", sidebarBg: "#16161a" };
+const SELF_THEMED = ["127.0.0.1"]; // sites that ship their own theme
+const HEX = /^#[0-9a-f]{6}$/i;
+const okColors = c => !!c && HEX.test(c.accent) && HEX.test(c.sidebarBg);
+
+function readColors() {
+  try { return JSON.parse(Services.prefs.getStringPref(PREF_PAL, "")) || null; } catch (e) { return null; }
+}
+
+function hit(m, u) {
+  try {
+    if (m.t === "domain") return u.hostname === m.v || u.hostname.endsWith("." + m.v);
+    if (m.t === "url-prefix") return u.href.startsWith(m.v);
+    if (m.t === "url") return u.href === m.v;
+    if (m.t === "regexp") return new RegExp("^(?:" + m.v + ")$").test(u.href);
+  } catch (e) {}
+  return false;
+}
+
+export const FolioPages = {
+  _tracked: new Set(),
+  _started: false,
+  _ready: null,        // promise of the first refresh
+  _roles: null,        // palette roles (object) or null = no theme right now
+  _rev: "",
+  _colors: null,       // the colors the roles came from
+  _index: null,        // [{site, matchers}] from the raw userstyle sources (palette independent)
+  _files: null,        // std / mediawiki libs + chatgpt recipe (text), read once
+  _blocks: new Map(),  // site -> compiled blocks for the current palette
+  _inflight: new Map(),
+  _wlb: null, _win: null, _closeTimer: 0, _busy: 0,
+  _wa: null,           // { rev, theme }
+  _timer: 0,
+
+  // ---- start-up -----------------------------------------------------------------------------------------------
+  start() {
+    if (this._started) return this._ready;
+    this._started = true;
+    try {
+      ChromeUtils.registerWindowActor("FolioPages", {
+        parent: { esModuleURI: "resource:///modules/FolioPagesParent.sys.mjs" },
+        child: { esModuleURI: "resource:///modules/FolioPagesChild.sys.mjs", events: { DOMDocElementInserted: {} } },
+        allFrames: true,
+        matches: ["http://*/*", "https://*/*"],
+        // Required for web pages: without it the actor silently never loads in a web content process. Safe because the parent
+        // side only answers "what does this page need" for the page's OWN url and returns plain styles/colors.
+        safeForUntrustedWebProcess: true,
+      });
+    } catch (e) { /* registered already (second window) */ }
+    const again = () => { clearTimeout(this._timer); this._timer = setTimeout(() => this._refresh().then(() => this._broadcast()), 400); };
+    for (const p of [PREF_WALL, PREF_PAL, PREF_SEE, PREF_ON, PREF_HOSTS]) Services.prefs.addObserver(p, again);
+    this._ready = this._refresh();
+    return this._ready;
+  },
+
+  track(actor) { this._tracked.add(actor); },
+  untrack(actor) { this._tracked.delete(actor); },
+  _broadcast() { for (const a of this._tracked) { try { a.sendAsyncMessage("Pages:Changed"); } catch (e) {} } },
+
+  // ---- the palette (what the add-on's sync() did) ---------------------------------------------------------------
+  async _refresh() {
+    const wall = Services.prefs.getStringPref(PREF_WALL, "");
+    const see = Services.prefs.getBoolPref(PREF_SEE, false);
+    const colors = readColors();
+    if (!wall && !see) { // no wallpaper theme and no see-through: sites are left alone
+      if (this._roles) { this._roles = null; this._rev = ""; this._blocks.clear(); this._wa = null; }
+      return;
+    }
+    if (wall && !okColors(colors)) return; // Folio publishes the palette right after the wallpaper changes: wait for it
+    const own = okColors(colors) ? colors : FALLBACK;
+    const rev = (wall || "desktop") + own.accent + own.sidebarBg;
+    if (rev === this._rev) return;
+    try {
+      const roles = JSON.parse(await this._compiler(w => w.__folio.roles(own)));
+      this._roles = roles; this._colors = own; this._rev = rev;
+      this._blocks.clear(); this._inflight.clear(); this._wa = null;
+    } catch (e) { console.warn("Folio Pages: palette failed:", e); }
+  },
+
+  // ---- the throw-away compiler window ---------------------------------------------------------------------------
+  // Less + the color library live in a windowless browser that is closed again a few seconds after the last use.
+  _open() {
+    if (this._win) return this._win;
+    const wlb = Services.appShell.createWindowlessBrowser(true);
+    const win = wlb.docShell.domWindow;
+    for (const f of ["lib/less.min.js", "lib/mcu.js", "lib/folio-palette.js", "compile-worker.js"]) Services.scriptloader.loadSubScript(RES + f, win);
+    this._wlb = wlb; this._win = win;
+    return win;
+  },
+  async _compiler(fn) {
+    clearTimeout(this._closeTimer);
+    this._busy = (this._busy || 0) + 1;
+    try { return await fn(this._open()); } finally {
+      this._busy--;
+      clearTimeout(this._closeTimer);
+      this._closeTimer = setTimeout(() => {
+        if (this._busy) return;
+        try { this._wlb?.close(); } catch (e) {}
+        this._wlb = null; this._win = null;
+      }, 6000);
+    }
+  },
+
+  // ---- the site styles ------------------------------------------------------------------------------------------
+  async _text(path) { return (await fetch(RES + path)).text(); },
+  async _loadIndex() {
+    if (this._index) return this._index;
+    const sites = JSON.parse(await this._text("sites.json"));
+    const index = [];
+    for (const site of sites) {
+      const src = await this._text(`styles/${site}/catppuccin.user.less`);
+      const matchers = [];
+      for (const head of src.matchAll(/@-moz-document([^{]*)\{/g)) {
+        for (const m of head[1].matchAll(/(domain|url-prefix|url|regexp)\(\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\)/g)) {
+          matchers.push({ t: m[1], v: m[2].slice(1, -1).replace(/\\([\s\S])/g, "$1") });
+        }
+      }
+      index.push({ site, matchers });
+    }
+    return (this._index = index);
+  },
+  async _lib() {
+    if (!this._files) this._files = { std: await this._text("styles/lib/std/v1.less"), mw: await this._text("styles/lib/mediawiki/v1.less"), gpt: await this._text("chatgpt_recipe.json") };
+    return this._files;
+  },
+  // The compiled blocks of one site for the current palette (compiled on first use).
+  async _site(site) {
+    if (this._blocks.has(site)) return this._blocks.get(site);
+    if (this._inflight.has(site)) return this._inflight.get(site);
+    const rev = this._rev, roles = this._roles;
+    const job = (async () => {
+      const lib = await this._lib();
+      const pJson = JSON.stringify(roles);
+      let blocks;
+      if (site === "chatgpt") {
+        // ChatGPT: its own native variable block instead of the userstyle (see compile-worker.js)
+        const css = await this._compiler(w => w.__folio.chatgpt(pJson, lib.gpt));
+        blocks = [{ matchers: [{ t: "domain", v: "chatgpt.com" }], css }];
+      } else {
+        const src = await this._text(`styles/${site}/catppuccin.user.less`);
+        blocks = JSON.parse(await this._compiler(w => w.__folio.site(pJson, lib.std, lib.mw, src)));
+      }
+      if (rev === this._rev) this._blocks.set(site, blocks); // a palette change mid-compile throws the result away
+      return blocks;
+    })().finally(() => this._inflight.delete(site));
+    this._inflight.set(site, job);
+    return job;
+  },
+  async stylesFor(u) {
+    const index = await this._loadIndex();
+    const sites = index.filter(e => e.matchers.some(m => hit(m, u))).map(e => e.site);
+    // the chatgpt entry has no @-moz-document match for its recipe domain in some versions: match it by host
+    if ((u.hostname === "chatgpt.com" || u.hostname.endsWith(".chatgpt.com") || u.hostname === "chat.openai.com") && !sites.includes("chatgpt")) sites.push("chatgpt");
+    const out = [];
+    for (const site of sites) {
+      const blocks = await this._site(site);
+      for (const b of blocks) {
+        if (site === "chatgpt" && b.matchers.some(m => m.v === "chat.openai.com")) continue;
+        if (b.matchers.some(m => hit(m, u))) out.push(b.css);
+      }
+    }
+    return out.join("\n");
+  },
+
+  // ---- what a page should do (answer to the child's first question) ---------------------------------------------
+  async initFor(href) {
+    if (!Services.prefs.getBoolPref(PREF_ON, true)) return { mode: "off" };
+    await this._ready;
+    if (!this._roles) return { mode: "off" };
+    let u;
+    try { u = new URL(href); } catch (e) { return { mode: "off" }; }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return { mode: "off" };
+    const host = u.hostname;
+    let disabled = [];
+    try { disabled = JSON.parse(Services.prefs.getStringPref(PREF_HOSTS, "[]")); } catch (e) {}
+    if (SELF_THEMED.includes(host) || disabled.includes(host)) return { mode: "off" };
+    if (host === "web.whatsapp.com") return { mode: "wa", theme: await this._waTheme() };
+    // Google's "unusual traffic" captcha is not a search page: the Google style painted it unreadable (2026-11-27)
+    const sorry = /(^|\.)google\./.test(host) && u.pathname.startsWith("/sorry");
+    const css = sorry ? "" : await this.stylesFor(u);
+    if (css) return { mode: "css", css };
+    return { mode: "dr", roles: this._roles };
+  },
+
+  // ---- WhatsApp (the old Site Skins add-on) ---------------------------------------------------------------------
+  async _waTheme() {
+    if (this._wa && this._wa.rev === this._rev) return this._wa.theme;
+    const see = Services.prefs.getBoolPref(PREF_SEE, false);
+    const wall = Services.prefs.getStringPref(PREF_WALL, "");
+    let theme;
+    if (see) theme = { wallpaper: "", seethrough: true, colors: this._roles, image: "" };
+    else {
+      let image = "";
+      try { const bytes = await IOUtils.read(wall); image = await this._compiler(w => w.__folio.image(bytes)); } catch (e) { console.warn("Folio Pages: wallpaper image:", e); }
+      theme = { wallpaper: wall.split(/[\\/]/).pop(), seethrough: false, colors: this._roles, image };
+    }
+    this._wa = { rev: this._rev, theme };
+    return theme;
+  },
+
+  // ---- Dark Reader fetches cross-origin stylesheets through here (the page's own fetch would hit CORS) ---------------
+  // This is reachable from a web content process, so it is deliberately narrow (a compromised page must not be able to use the
+  // browser to read your local network): public http(s) hosts only, stylesheet / image answers only, 3 MB at most.
+  _publicHost(host) {
+    host = host.toLowerCase().replace(/^\[|\]$/g, "");
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan") || !host.includes(".") && !host.includes(":")) return false;
+    if (host.includes(":")) return !(host === "::1" || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("::ffff"));
+    const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+    if (m) {
+      const [a, b] = [+m[1], +m[2]];
+      if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224) return false;
+    }
+    return true;
+  },
+  async fetchBytes(url) {
+    try {
+      const u = new URL(url);
+      if ((u.protocol !== "http:" && u.protocol !== "https:") || !this._publicHost(u.hostname)) return { ok: false, error: "blocked" };
+      const r = await fetch(url, { credentials: "omit", redirect: "follow" });
+      const type = r.headers.get("content-type") || "";
+      if (!/^(text\/css|image\/)/i.test(type)) return { ok: false, error: "type" };
+      if (r.url && !this._publicHost(new URL(r.url).hostname)) return { ok: false, error: "blocked" };
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.length > 3 * 1024 * 1024) return { ok: false, error: "size" };
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      return { ok: r.ok, status: r.status, type, b64: btoa(bin) };
+    } catch (e) { return { ok: false, error: String(e) }; }
+  },
+};

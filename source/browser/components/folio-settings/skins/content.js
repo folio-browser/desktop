@@ -95,7 +95,9 @@ chrome.runtime.sendMessage("refresh");
 // Blurred wallpaper behind the whole app, visible only through the translucent sidebar.
 const backdrop = document.createElement("div");
 backdrop.id = "wt-backdrop";
-document.addEventListener("DOMContentLoaded", () => document.body.prepend(backdrop));
+// Native injection can land after the page finished parsing: add it at once then (2026-12-01).
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => document.body.prepend(backdrop));
+else document.body.prepend(backdrop);
 // Tag the chat-list column (header + list) so CSS can make it glass; WhatsApp re-renders, so re-check.
 // See-through: with no wallpaper image inside the panels, a panel opened over the chat list (Status, Channels, Profile...)
 // let the list show through. Hide the layers it covers: earlier siblings (at each level up to the app) that overlap it.

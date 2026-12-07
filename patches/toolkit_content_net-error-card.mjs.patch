@@ -1,0 +1,39 @@
+--- a/toolkit/content/net-error-card.mjs
++++ b/toolkit/content/net-error-card.mjs
+@@ -50,6 +50,15 @@
+   "browser.netError.illustration.enabled",
+   true
+ );
++// Folio (2026-12-05): the error page shows the new tab's F, tinted with the window's accent (folio.ui.palette).
++const FOLIO_ACCENT = (() => {
++  try {
++    const c = JSON.parse(RPMGetStringPref("folio.ui.palette") || "{}").accent;
++    return /^#[0-9a-f]{3,8}$/i.test(c || "") ? c : "";
++  } catch (e) {
++    return "";
++  }
++})();
+ // The only value of the parent's action vocabulary this page has to recognize,
+ // meaning no CTA. It is duplicated rather than imported because the vocabulary
+ // lives in URLKeywordAnalyzer, which is chrome-only, and this module runs in the
+@@ -198,6 +207,9 @@
+ 
+   connectedCallback() {
+     super.connectedCallback();
++    if (FOLIO_ACCENT) {
++      this.style.setProperty("--folio-accent", FOLIO_ACCENT);
++    }
+     this.init();
+   }
+ 
+@@ -1430,7 +1442,9 @@
+       >
+         ${ILLUSTRATION_ENABLED
+           ? html`<div class="img-container">
+-              <img src=${src} class=${ifDefined(className)} alt=${alt} />
++              ${src === NET_ERROR_ILLUSTRATIONS.securityError.src
++                ? html`<div class="folio-mark" role="img" aria-label=${alt}></div>`
++                : html`<img src=${src} class=${ifDefined(className)} alt=${alt} />`}
+             </div>`
+           : null}
+         <div class="container">${this.containerContentTemplate(title)}</div>

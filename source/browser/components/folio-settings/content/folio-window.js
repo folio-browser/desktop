@@ -8,19 +8,29 @@
 // Firefox's own "sidebar" toolbar button (CustomizableUI adds it to the toolbar on a profile's second start) only
 // toggled Firefox's hidden sidebar: a button that did nothing you could see. It now shows/hides Folio's sidebar,
 // and its pressed look follows Folio's sidebar.
+// 2026-11-27 (Sammy): that top-left button is now the SOUND button (Typing sounds, Background music, volume:
+// FolioMusic.togglePanel). The sidebar itself still shows/hides with Ctrl+S and floats in at the window's edge.
 window.addEventListener("command", (e) => {
-  if (e.target?.id !== "sidebar-button" || typeof FolioSidebar == "undefined") return;
+  if (e.target?.id !== "sidebar-button" || typeof FolioMusic == "undefined") return;
   e.stopImmediatePropagation();
   e.preventDefault();
-  FolioSidebar.toggle();
+  FolioMusic.togglePanel(e.target);
 }, true);
 {
-  const syncSidebarButton = () => {
+  const dress = () => {
     const b = document.getElementById("sidebar-button");
-    if (b) b.toggleAttribute("checked", !document.documentElement.hasAttribute("folio-sidebar-hidden"));
+    if (!b) return;
+    b.removeAttribute("checked");
+    b.setAttribute("tooltiptext", "Sounds");
+    b.setAttribute("label", "Sounds");
+    b.setAttribute("aria-label", "Sounds");
+    // the animated speaker (Pulsoicon), like the gear and the download arrow in the sidebar's bottom row
+    if (!b.hasAttribute("folio-pulso") && typeof FolioSidebar != "undefined" && FolioSidebar._makeIcon) {
+      const svg = FolioSidebar._makeIcon("volume-2", { size: 16, trigger: b });
+      if (svg) { b.append(svg); b.setAttribute("folio-pulso", ""); }
+    }
   };
-  new MutationObserver(syncSidebarButton).observe(document.documentElement, { attributes: true, attributeFilter: ["folio-sidebar-hidden"] });
-  window.addEventListener("load", () => setTimeout(syncSidebarButton, 500), { once: true });
+  window.addEventListener("load", () => { dress(); setTimeout(dress, 600); setTimeout(dress, 3000); }, { once: true });
 }
 
 // Keyboard in the tab list (night shift 2026-11-24): Up/Down/Home/End move between rows, Enter/Space opens the tab,
@@ -82,7 +92,7 @@ const FolioScheme = {
   isLight() {
     // See-through always uses the dark glass (Sammy 2026-11-26: light text on Zen-style clear glass; dark text needed a
     // white frost that hid the wallpaper). The Light choice is kept and comes back when see-through is off.
-    if (Services.prefs.getBoolPref("folio.seethrough", false)) return false;
+    if (Services.prefs.getBoolPref("folio.seethrough.active", false)) return false;
     // A wallpaper theme is dark too (its palette is dark): Light's pastel tiles and black ink clashed with it (Space 1).
     if (Services.prefs.getStringPref("folio.theme.wallpaper.path", "")) return false;
     const o = Services.prefs.getIntPref(this.PREF, 2);
@@ -106,48 +116,60 @@ const FolioScheme = {
     this.apply();
     const obs = () => this.apply();
     Services.prefs.addObserver(this.PREF, obs);
-    Services.prefs.addObserver("folio.seethrough", obs);
+    Services.prefs.addObserver("folio.seethrough.active", obs);
     Services.prefs.addObserver("folio.theme.wallpaper.path", obs);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener("change", obs);
-    window.addEventListener("unload", () => { Services.prefs.removeObserver(this.PREF, obs); Services.prefs.removeObserver("folio.seethrough", obs); Services.prefs.removeObserver("folio.theme.wallpaper.path", obs); mq.removeEventListener("change", obs); }, { once: true });
+    window.addEventListener("unload", () => { Services.prefs.removeObserver(this.PREF, obs); Services.prefs.removeObserver("folio.seethrough.active", obs); Services.prefs.removeObserver("folio.theme.wallpaper.path", obs); mq.removeEventListener("change", obs); }, { once: true });
   },
 };
 window.FolioScheme = FolioScheme;
 FolioScheme.init();
 
-// Folio's site-theming add-ons (Folio Pages: every site recolored from the wallpaper; Site Skins: WhatsApp) only do
-// something when a wallpaper exists, yet they injected their scripts into every page. Measured: 23 MB with 8 tabs, plus
-// script work on every page load. They are now switched on only while some space has a wallpaper. (2026-11-24)
+// Site theming is native now (2026-12-01): Folio Pages / the WhatsApp skin are window actors (FolioPages.sys.mjs), not the two
+// built-in add-ons any more, so there is no extension background page and no Dark Reader in every page. Existing profiles may
+// still hold the two old add-ons: they are switched off here once, or every page would be themed twice.
 const FolioSiteAddons = {
   IDS: ["site-pages@folio.browser", "site-skins@folio.browser"],
-  wanted() {
-    if (Services.prefs.getStringPref("folio.theme.wallpaper.path", "")) return true;
-    try { return JSON.parse(Services.prefs.getStringPref("folio.spaces", "[]")).some(s => s.wallpaper); } catch (e) { return false; }
-  },
-  async sync() {
-    // One window does it (the add-on state is app-wide).
-    if (Services.wm.getMostRecentWindow("navigator:browser") !== window) return;
-    const want = this.wanted();
+  async retire() {
     try {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
       for (const id of this.IDS) {
         const a = await AddonManager.getAddonByID(id);
         if (!a) continue;
-        if (want && a.userDisabled) await a.enable();
-        else if (!want && !a.userDisabled) await a.disable();
+        if (!a.userDisabled) await a.disable();
+        // Built-ins cannot be uninstalled, only disabled; a build without them simply never lists them.
       }
     } catch (e) { console.warn("Folio site add-ons:", e); }
   },
   init() {
-    const run = () => { clearTimeout(this._t); this._t = setTimeout(() => this.sync(), 1500); };
-    for (const p of ["folio.theme.wallpaper.path", "folio.spaces"]) Services.prefs.addObserver(p, run);
-    window.addEventListener("unload", () => { for (const p of ["folio.theme.wallpaper.path", "folio.spaces"]) Services.prefs.removeObserver(p, run); }, { once: true });
-    setTimeout(() => this.sync(), 4000); // after startup settles
+    if (Services.wm.getMostRecentWindow("navigator:browser") === window) {
+      try { ChromeUtils.importESModule("resource:///modules/FolioPages.sys.mjs").FolioPages.start(); } catch (e) { console.error("Folio Pages:", e); }
+      this.retire();
+    }
   },
 };
 window.FolioSiteAddons = FolioSiteAddons;
 FolioSiteAddons.init();
+
+// Add-on defaults (Sammy, 2026-11-28): WhatsApp Audio Stickers OFF (Proton VPN no longer ships, 2026-12-02). Applied ONCE per profile (folio.addons.defaults),
+// because the built-in install path started the stickers enabled; afterwards whatever the user chooses is left alone.
+const FolioAddonDefaults = {
+  VERSION: 1,
+  async run() {
+    const P = "folio.addons.defaults";
+    if (Services.prefs.getIntPref(P, 0) >= this.VERSION) return;
+    if (Services.wm.getMostRecentWindow("navigator:browser") !== window) return;
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      const stickers = await AddonManager.getAddonByID("whatsapp-audio-stickers@karabala10");
+      if (!stickers) return; // not installed yet: try again next start
+      if (stickers && !stickers.userDisabled) await stickers.disable();
+      Services.prefs.setIntPref(P, this.VERSION);
+    } catch (e) { console.warn("Folio add-on defaults:", e); }
+  },
+};
+setTimeout(() => FolioAddonDefaults.run(), 9000); // after the built-in add-ons have installed
 
 // ---- Zoom popup (2026-11-24, Sammy: zoom % gone from the address bar, "or at least a popup"; the bar should be minimal) ----
 // The address bar's zoom badge is hidden for good (browser-shared.css). When the USER zooms (Ctrl +/-, Ctrl+wheel, Ctrl 0,

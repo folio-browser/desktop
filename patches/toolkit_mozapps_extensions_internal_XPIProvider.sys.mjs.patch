@@ -1,20 +1,16 @@
 --- a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
 +++ b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
-@@ -2791,6 +2791,20 @@
+@@ -2791,6 +2791,16 @@
          );
        }
  
-+      // Folio: built-in site skins (retheme web apps from the Folio wallpaper). Bump the version with the manifest.
++      // Folio: site theming (Folio Pages, the WhatsApp skin) is native now (FolioPages.sys.mjs window actor), no add-ons.
 +      if (AppConstants.platform != "android") {
++        // WhatsApp Audio Stickers (MIT, KaraBala10): ships OFF, the user turns it on in Extensions and themes.
 +        this.maybeInstallBuiltinAddon(
-+          "site-skins@folio.browser",
-+          "1.0.3",
-+          "resource://folio-skins/"
-+        );
-+        this.maybeInstallBuiltinAddon(
-+          "site-pages@folio.browser",
-+          "1.2.2",
-+          "resource://folio-pages/"
++          "whatsapp-audio-stickers@karabala10",
++          "1.0.0",
++          "resource://folio-stickers/"
 +        );
 +      }
 +

@@ -18,16 +18,31 @@
     prefs.clearUserPref(`${P}.sidebar`);
   }
 
+  // Can the OS blur behind the window? Windows needs 11 (build 22621+, Mica/Acrylic) AND "Transparency effects" on.
+  // Otherwise a see-through window is a half-invisible one, so Folio stays solid and says why in Settings.
+  function osBlurOk() {
+    if (AppConstants.platform !== "win") return true;
+    try {
+      if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return false;
+      if (parseInt(Services.sysinfo.getProperty("kernel_version"), 10) < 22621) return false;
+    } catch (e) { /* unknown: assume it works */ }
+    return true;
+  }
+  try { window.matchMedia("(prefers-reduced-transparency: reduce)").addEventListener("change", () => apply()); } catch (e) {}
+
   function apply() {
-    const on = prefs.getBoolPref(P, false);
+    const on = prefs.getBoolPref(P, false) && osBlurOk();
+    // Everything else (page actor, site add-ons, new tab, theme) reads this effective state, not the user's switch.
+    if (prefs.getBoolPref(`${P}.active`, false) !== on) prefs.setBoolPref(`${P}.active`, on);
+    root.toggleAttribute("folio-seethrough-unavailable", !osBlurOk());
     // Transparent Zen's look (2026-11-26, Sammy: "Folio is VERY white, and very dark in dark mode"): thin glass that keeps
     // the wallpaper's colors, tinted with the space color, in both modes. The old light floor (72/82% white) washed the
     // wallpaper out and the old dark page (62% black) buried it. Light keeps a small floor so dark text still reads.
     const light = root.hasAttribute("folio-light");
     // Measured against Zen + the Transparent Zen mod on the same compositor: its chrome has almost no tint (the blur does
     // the work) and the page area adds nothing on top. Dark defaults 8% / 10%. Light needs a frost for dark text over a dark wallpaper: 16% / 24% (no lower).
-    const sidebar = clamp(Math.max(clamp(getInt("sidebar", 8), 0, 95) / 100, light ? 0.16 : 0), 0, light ? 0.3 : 0.95);
-    const page = clamp(Math.max(clamp(getInt("page", 10), 0, 100) / 100, light ? 0.24 : 0), 0, light ? 0.34 : 1);
+    const sidebar = clamp(Math.max(clamp(getInt("sidebar", 15), 0, 95) / 100, light ? 0.16 : 0), 0, light ? 0.3 : 0.95);
+    const page = clamp(Math.max(clamp(getInt("page", 15), 0, 100) / 100, light ? 0.24 : 0), 0, light ? 0.34 : 1);
     // Layer maths: total = s + c * (1 - s)  =>  c = (total - s) / (1 - s)
     const card = sidebar >= 1 ? 0 : clamp((Math.max(page, sidebar) - sidebar) / (1 - sidebar), 0, 1);
     root.toggleAttribute("folio-seethrough", on);
@@ -89,7 +104,7 @@
       parent: { esModuleURI: "resource:///modules/FolioSeeThroughParent.sys.mjs" },
       child: { esModuleURI: "resource:///modules/FolioSeeThroughChild.sys.mjs", events: { DOMContentLoaded: {}, pageshow: {} } },
       allFrames: false,
-      matches: ["http://*/*", "https://*/*"],
+      matches: ["http://*/*", "https://*/*", "file://*/*", "moz-extension://*/*", "data:*"], // extension welcome pages, local files and data: pages too (2026-12-01: Proton welcome page = dark text on glass)
       safeForUntrustedWebProcess: true,  // it only edits its own page's styles and has no parent side to attack
     });
   } catch (e) { /* another window registered it already */ }

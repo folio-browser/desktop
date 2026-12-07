@@ -1,0 +1,19 @@
+--- a/toolkit/mozapps/update/UpdateService.sys.mjs
++++ b/toolkit/mozapps/update/UpdateService.sys.mjs
+@@ -5498,6 +5498,16 @@
+       throw Components.Exception("", Cr.NS_ERROR_INVALID_ARG);
+     }
+ 
++    // Folio: Settings > Privacy and security > "Check for Folio updates". Off = no automatic checks at all;
++    // "Check for updates" pressed by hand (a foreground check) still works.
++    if (
++      checkType == Ci.nsIUpdateChecker.BACKGROUND_CHECK &&
++      !Services.prefs.getBoolPref("folio.updates.check", true)
++    ) {
++      LOG("CheckerService:getUpdateURL - automatic checks are off (folio.updates.check)");
++      return null;
++    }
++
+     let url = Services.appinfo.updateURL;
+     let updatePin;
+ 

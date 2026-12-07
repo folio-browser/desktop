@@ -59,6 +59,59 @@
     return !!node.closest?.("input, textarea, .tabbrowser-tab, #tabbrowser-tabs, [contenteditable]");
   }
 
+  // ---- Island layout: the top bar is a floating pill over the page (CSS: ":root[folio-island]") ----
+  // The pill sits centered over the PAGE (not the window: the sidebar is beside it), small while idle and wide while
+  // it is used (focus, hover, or for a moment after a tab switch / navigation). The wide state is a root attribute so
+  // the CSS can animate left + width together.
+  let islandObs = null, islandTimer = 0, islandPeekTimer = 0, islandEdge = null;
+  // The pill hides itself when idle (2026-12-01, Sammy: it sat over a WhatsApp chat's name). It comes back when the pointer
+  // touches the top-centre edge (an invisible strip) or the pill, when the address bar gets focus (Ctrl+L / Ctrl+T), and for
+  // ~2 s after a tab switch or navigation. folio-island-peek is the pointer part; the rest is CSS (:has focus / hover).
+  function islandPeek(on) {
+    const root = document.documentElement;
+    clearTimeout(islandPeekTimer);
+    if (on) root.setAttribute("folio-island-peek", "");
+    else islandPeekTimer = setTimeout(() => root.removeAttribute("folio-island-peek"), 450);
+  }
+  function applyIsland() {
+    const root = document.documentElement;
+    const on = Services.prefs.getBoolPref("folio.island", false);
+    root.toggleAttribute("folio-island", on);
+    islandObs?.disconnect(); islandObs = null;
+    clearTimeout(islandTimer);
+    root.removeAttribute("folio-island-awake");
+    root.removeAttribute("folio-island-peek");
+    if (!on) { root.style.removeProperty("--folio-island-cx"); islandEdge?.remove(); islandEdge = null; return; }
+    if (!islandEdge) {
+      islandEdge = document.createXULElement("box");
+      islandEdge.id = "folio-island-edge";
+      islandEdge.addEventListener("mouseenter", () => islandPeek(true));
+      islandEdge.addEventListener("mouseleave", () => islandPeek(false));
+      const tb = document.getElementById("navigator-toolbox");
+      tb?.addEventListener("mouseenter", () => islandPeek(true));
+      tb?.addEventListener("mouseleave", () => islandPeek(false));
+      document.documentElement.append(islandEdge);
+    }
+    const box = document.getElementById("tabbrowser-tabbox");
+    const place = () => {
+      const r = box?.getBoundingClientRect();
+      if (r && r.width) root.style.setProperty("--folio-island-cx", (r.left + r.width / 2) + "px");
+    };
+    islandObs = new ResizeObserver(place);
+    if (box) islandObs.observe(box);
+    islandObs.observe(document.getElementById("folio-sidebar") || document.documentElement);
+    place();
+    window.folioIslandPlace = place;
+  }
+  // A short wake-up after a tab switch or navigation, so the pill shows where you are, then shrinks again.
+  function islandWake() {
+    const root = document.documentElement;
+    if (!root.hasAttribute("folio-island")) return;
+    root.setAttribute("folio-island-awake", "");
+    clearTimeout(islandTimer);
+    islandTimer = setTimeout(() => root.removeAttribute("folio-island-awake"), 2200);
+  }
+
   // ---- Toolbar in the sidebar (like Zen and Vivaldi) ----------------------------------
   // The toolbar stays where Firefox expects it (moving the node scrambles its button list);
   // CSS only draws it over the top of the sidebar, at the sidebar's width, and the sidebar
@@ -67,7 +120,7 @@
   function applySidebarToolbar() {
     // The address bar can't live in a 56 px icons-only sidebar: then it goes to the top bar.
     const on = Services.prefs.getBoolPref(SIDEBAR_PREF, false) && !Services.prefs.getBoolPref("folio.sidebar.hidden", false) &&
-      !Services.prefs.getBoolPref("folio.sidebar.icons", false);
+      !Services.prefs.getBoolPref("folio.sidebar.icons", false) && !Services.prefs.getBoolPref("folio.island", false);
     const root = document.documentElement;
     const nav = document.getElementById("nav-bar");
     const main = document.getElementById("folio-sidebar"); // our own sidebar (folio-sidebar.js)
@@ -363,12 +416,17 @@
   }
 
   window.addEventListener("load", () => {
-    // Capture presses anywhere in the browser chrome; areaOf() decides if it's a draggable item.
-    window.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("pointermove", onPointerMove, true);
-    window.addEventListener("pointerup", onPointerUp, true);
-    window.addEventListener("click", onClick, true);
-    window.addEventListener("keydown", onKey, true);
+    // ARCHIVED 2026-11-28 (Sammy): drag-anywhere is off until it's rebuilt together with a Customize Toolbar palette
+    // (add/replace items, Flexible Space for the right corner). folio.drag.enabled = true brings it back.
+    // (Only the drag listeners are skipped: applySidebarToolbar below must always run, it places the toolbar.)
+    if (Services.prefs.getBoolPref("folio.drag.enabled", false)) {
+      // Capture presses anywhere in the browser chrome; areaOf() decides if it's a draggable item.
+      window.addEventListener("pointerdown", onPointerDown, true);
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerup", onPointerUp, true);
+      window.addEventListener("click", onClick, true);
+      window.addEventListener("keydown", onKey, true);
+    }
     setTimeout(applySidebarToolbar, 0);
     if (!Services.prefs.getBoolPref("folio.defaults.reloadAdded", false)) {
       Services.prefs.setBoolPref("folio.defaults.reloadAdded", true);
@@ -386,12 +444,19 @@
     }
 
     Services.prefs.addObserver(SIDEBAR_PREF, applySidebarToolbar);
+    Services.prefs.addObserver("folio.island", applySidebarToolbar);
+    Services.prefs.addObserver("folio.island", applyIsland);
+    applyIsland();
+    gBrowser.tabContainer.addEventListener("TabSelect", islandWake);
+    gBrowser.addTabsProgressListener({ onLocationChange(b, wp, req, loc, flags) { if (b === gBrowser.selectedBrowser && wp.isTopLevel) islandWake(); } });
     Services.prefs.addObserver(SIDEBAR_BOTTOM_PREF, applySidebarToolbar);
     Services.prefs.addObserver("sidebar.verticalTabs", applySidebarToolbar);
     Services.prefs.addObserver("folio.sidebar.hidden", applySidebarToolbar);
     Services.prefs.addObserver("folio.sidebar.icons", applySidebarToolbar);
     window.addEventListener("unload", () => {
       Services.prefs.removeObserver(SIDEBAR_PREF, applySidebarToolbar);
+      Services.prefs.removeObserver("folio.island", applySidebarToolbar);
+      Services.prefs.removeObserver("folio.island", applyIsland);
       Services.prefs.removeObserver(SIDEBAR_BOTTOM_PREF, applySidebarToolbar);
       Services.prefs.removeObserver("sidebar.verticalTabs", applySidebarToolbar);
       Services.prefs.removeObserver("folio.sidebar.hidden", applySidebarToolbar);

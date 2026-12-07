@@ -1,6 +1,6 @@
 --- a/browser/components/migration/ChromeProfileMigrator.sys.mjs
 +++ b/browser/components/migration/ChromeProfileMigrator.sys.mjs
-@@ -1362,6 +1362,27 @@
+@@ -1362,6 +1362,28 @@
  /**
   * Vivaldi migrator
   */
@@ -17,7 +17,8 @@
 +  }
 +
 +  static get brandImage() {
-+    return "file:///usr/share/icons/hicolor/256x256/apps/helium-browser.png";
++    // Shipped with Folio (folio-welcome), so it shows on every OS, not only where Helium's Linux package put its icon.
++    return "chrome://browser/content/folio-welcome/helium.png";
 +  }
 +
 +  _chromeUserDataPathSuffix = "Helium";

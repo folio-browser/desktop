@@ -7,7 +7,7 @@ let wallpaperUrl = "";
 let wallpaperGen = 0;
 async function applyWallpaper() {
   const gen = ++wallpaperGen;
-  const seeThrough = prefs.getBoolPref("folio.seethrough", false);  // see-through window: the desktop is the background
+  const seeThrough = prefs.getBoolPref("folio.seethrough.active", false);  // see-through window: the desktop is the background
   document.body.classList.toggle("seethrough", seeThrough);
   const path = seeThrough ? "" : prefs.getStringPref("folio.theme.wallpaper.path", "");
   let url = "";
@@ -63,7 +63,7 @@ new ResizeObserver(placeWallpaper).observe(document.documentElement);
 
 applyWallpaper();
 prefs.addObserver("folio.theme.wallpaper.path", () => applyWallpaper());
-prefs.addObserver("folio.seethrough", () => applyWallpaper());
+prefs.addObserver("folio.seethrough.active", () => applyWallpaper());
 window.addEventListener("unload", () => prefs.removeObserver("folio.theme.wallpaper.path", applyWallpaper));
 
 // Clock + date under the logo (2026-11-25, Sammy picked it over a search box: search lives in the real address bar,

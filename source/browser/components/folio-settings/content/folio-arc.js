@@ -32,12 +32,15 @@ const FolioArc = {
 
   // Arc's lists alternate "id", {object}: keep the objects.
   objs(list) { return (list || []).filter(x => x && typeof x === "object"); },
-  // [{marker}, "id", {marker}, "id"] -> { marker: id }
+  // [{marker}, "id", {marker}, "id"] (newer Arc) or ["marker", "id", "marker", "id"] (older Arc) -> { marker: id }
   pairs(list) {
     const out = {};
     const a = list || [];
-    for (let i = 0; i + 1 < a.length; i++) {
-      if (a[i] && typeof a[i] === "object" && typeof a[i + 1] === "string") for (const k of Object.keys(a[i])) out[k] = a[i + 1];
+    for (let i = 0; i + 1 < a.length; i += 2) {
+      const m = a[i], id = a[i + 1];
+      if (typeof id !== "string") { i--; continue; }
+      if (m && typeof m === "object") for (const k of Object.keys(m)) out[k] = id;
+      else if (typeof m === "string") out[m] = id;
     }
     return out;
   },
@@ -51,9 +54,14 @@ const FolioArc = {
   parse(json) {
     const containers = json?.sidebar?.containers;
     if (!Array.isArray(containers)) throw new Error("not an Arc sidebar file");
+    // The data block normally follows the {global} marker; some Arc files have no marker, so fall back to the first block
+    // that holds spaces and items.
     const gi = containers.findIndex(c => c && typeof c === "object" && "global" in c);
-    const box = containers[gi + 1];
-    if (!box || typeof box !== "object") throw new Error("no Arc data found in the file");
+    const isData = c => c && typeof c === "object" && Array.isArray(c.spaces) && Array.isArray(c.items);
+    const box = isData(containers[gi + 1]) ? containers[gi + 1] : containers.find(isData);
+    if (!box) throw new Error("no Arc data found in the file");
+    // Prefer each space's newer container list; fall back to the older one.
+    const idsOf = s => { const n = this.pairs(s.newContainerIDs); return n.pinned ? n : this.pairs(s.containerIDs); };
     const items = new Map(this.objs(box.items).filter(i => i.id).map(i => [i.id, i]));
     const kids = (id) => {
       const p = items.get(id);
@@ -67,21 +75,24 @@ const FolioArc = {
       return { url: t.savedURL, title: i.title || t.savedTitle || t.savedURL };
     };
     // A container's tabs and folders; nested folders flattened into "Parent / Child".
-    const collect = (id, path, folders, loose) => {
+    // `seen` guards against loops (an item listed under its own child): each item is visited once per space.
+    const collect = (id, path, folders, loose, seen = new Set([id])) => {
       for (const i of kids(id)) {
+        if (seen.has(i.id)) continue;
+        seen.add(i.id);
         const tab = asTab(i);
         if (tab) { (path ? folders.get(path) : loose).push(tab); continue; }
         if (!i.data?.tab && (i.title || kids(i.id).length)) {
           const name = path ? `${path} / ${i.title || "Folder"}` : (i.title || "Folder");
           if (!folders.has(name)) folders.set(name, []);
-          collect(i.id, name, folders, loose);
+          collect(i.id, name, folders, loose, seen);
         }
       }
     };
     const spaces = [];
     let n = 1;
     for (const s of this.objs(box.spaces)) {
-      const ids = this.pairs(s.newContainerIDs || s.containerIDs);
+      const ids = idsOf(s);
       if (!ids.pinned) continue;
       const folders = new Map(), loose = [];
       collect(ids.pinned, "", folders, loose);

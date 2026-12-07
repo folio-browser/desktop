@@ -1,0 +1,14 @@
+--- a/toolkit/mozapps/update/updater/moz.build
++++ b/toolkit/mozapps/update/updater/moz.build
+@@ -108,8 +108,9 @@
+ dep2_cert.script = "gen_cert_header.py:create_header"
+ 
+ if CONFIG["MOZ_UPDATE_CHANNEL"] in ("beta", "release", "esr"):
+-    primary_cert.inputs += ["release_primary.der"]
+-    secondary_cert.inputs += ["release_secondary.der"]
++    # Folio: updates are signed with Folio's own keys (~/.folio-signing on the release machine), never Mozilla's.
++    primary_cert.inputs += ["folio_primary.der"]
++    secondary_cert.inputs += ["folio_secondary.der"]
+ elif CONFIG["MOZ_UPDATE_CHANNEL"] in (
+     "nightly",
+     "aurora",

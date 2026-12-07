@@ -1,0 +1,20 @@
+--- a/toolkit/modules/RemotePageAccessManager.sys.mjs
++++ b/toolkit/modules/RemotePageAccessManager.sys.mjs
+@@ -58,6 +58,8 @@
+         "browser.netError.searchCTA.enabled",
+         "browser.netError.illustration.enabled",
+       ],
++      // Folio (2026-12-05): the window's accent color only, so the error page's F matches the new tab.
++      RPMGetStringPref: ["folio.ui.palette"],
+       RPMGetIntPref: [
+         "security.dialog_enable_delay",
+         "services.settings.clock_skew_seconds",
+@@ -147,6 +149,8 @@
+         "browser.netError.searchCTA.enabled",
+         "browser.netError.illustration.enabled",
+       ],
++      // Folio (2026-12-05): the window's accent color only, so the error page's F matches the new tab.
++      RPMGetStringPref: ["folio.ui.palette"],
+       RPMGetHostForDisplay: ["*"],
+       RPMGetInnermostAsciiHost: ["*"],
+       RPMGetHttpResponseHeader: ["*"],

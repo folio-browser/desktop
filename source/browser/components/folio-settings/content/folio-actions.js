@@ -55,8 +55,11 @@
       this._el = null;
       if (!node) return;
       if (now || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { node.remove(); return; }
+      node.setAttribute("leaving", ""); // stops taking clicks right away
       node.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px) scale(0.96)" }],
         { duration: 190, easing: "ease-in", fill: "forwards" }).onfinish = () => node.remove();
+      // A hidden or throttled window may never finish the animation: never leave an invisible notice behind.
+      setTimeout(() => node.remove(), 600);
     },
   };
 
@@ -112,19 +115,8 @@
   window.FolioToast = FolioToast;
   window.FolioActions = FolioActions;
 
-  // Ctrl+T again on a fresh new tab closes it (Sammy, 2026-11-25): the second press is "never mind".
-  window.addEventListener("keydown", (e) => {
-    if (e.key?.toLowerCase() !== "t" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-    const t = gBrowser.selectedTab;
-    if (t?.linkedBrowser?.currentURI?.spec !== "about:folio-newtab") return;
-    // Only when this space has another tab to go back to: closing a space's only tab quit Folio (2026-11-26).
-    const S = window.FolioSidebar;
-    const inSpace = S ? S.liveTabs(S.currentSpaceId()) : [...gBrowser.visibleTabs];
-    if (inSpace.filter(x => x !== t).length < 1) return;
-    if (t.linkedBrowser.canGoBack) return;
-    e.preventDefault(); e.stopPropagation();
-    gBrowser.removeTab(t, { animate: true });
-  }, true);
+  // (2026-12-01, Sammy: "Ctrl+T should open a new tab"): the 2026-11-25 rule that a second Ctrl+T closed the fresh new tab is gone.
+  // Ctrl+T now always opens a new tab.
 
   const set = document.getElementById("mainCommandSet") || document.documentElement;
   const mk = (id, fn) => {

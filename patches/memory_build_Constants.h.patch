@@ -1,0 +1,13 @@
+--- a/memory/build/Constants.h
++++ b/memory/build/Constants.h
+@@ -42,6 +42,10 @@
+ #endif
+ 
+ #ifndef XP_WIN
++// Folio (2026-12-03): pull in the system's MADV_* definitions BEFORE overriding MADV_FREE. Without this, unified builds
++// include this header first (BaseAlloc.cpp) and <sys/mman.h> later (Chunk.cpp), which silently redefines MADV_FREE to 8:
++// purged pages then stayed in RSS until memory pressure (measured: 126 MB of "LazyFree" across 9 tabs).
++#  include <sys/mman.h>
+ // Newer Linux systems support MADV_FREE, but we're not supporting
+ // that properly. bug #1406304.
+ #  if defined(XP_LINUX) && defined(MADV_FREE)

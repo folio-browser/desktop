@@ -1,9 +1,13 @@
 ac_add_options --enable-application=browser
-mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../obj
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../obj-161
 ac_add_options --enable-release
 ac_add_options --disable-tests
 ac_add_options --disable-crashreporter
-ac_add_options --disable-updater
+# Updates (2026-11-27): Firefox's own updater, Folio's own keys and site. Channel "release" picks folio_*.der
+# (toolkit/mozapps/update/updater/moz.build); MAR channel ids make the updater refuse anything not built for Folio.
+ac_add_options --enable-update-channel=release
+export MAR_CHANNEL_ID=folio-release
+export ACCEPTED_MAR_CHANNEL_IDS=folio-release
 ac_add_options --disable-debug-symbols
 ac_add_options --with-wasi-sysroot=/mnt/ssd/firefox-build/wasi/wasi-sdk-34.0-x86_64-linux/share/wasi-sysroot
 ac_add_options --with-branding=browser/branding/folio
@@ -17,3 +21,8 @@ ac_add_options --enable-rust-simd
 
 # Window class / Wayland app id "folio" (was "firefox-default"): docks and taskbars show Folio's icon. (2026-11-24)
 export MOZ_APP_REMOTINGNAME=folio
+
+# 2026-12-06: cap ThinLTO link threads (lld default = all 20 hardware threads). The final libxul link (C++ + Rust
+# cross-LTO) peaked ~9.5 GB + swap and systemd-oomd (60% memory-pressure rule on user@1000) killed the build 3 times.
+# Same output, slower link. Remove to go back to the default.
+export LDFLAGS="$LDFLAGS -Wl,--thinlto-jobs=4"

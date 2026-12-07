@@ -1,0 +1,14 @@
+--- a/third_party/zucchini/moz_zucchini.cc
++++ b/third_party/zucchini/moz_zucchini.cc
+@@ -4,6 +4,11 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++// Folio (2026-11-28): the system clang 23.1.4 refuses `__try` around objects with destructors ("'__try' is not permitted in
++// functions that require object unwinding", even with /EHa), so the SEH page-error filter is switched off here, the same
++// way Mozilla's own builds without SEH do. Cost: an I/O error on a memory-mapped update file crashes the updater instead of
++// returning a clean error. Revert with a clang that supports it.
++#undef HAVE_SEH_EXCEPTIONS
+ #include "mozilla/moz_zucchini.h"
+ 
+ #include "absl/types/optional.h"

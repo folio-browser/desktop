@@ -1,0 +1,10 @@
+--- a/testing/profiles/profileserver/user.js
++++ b/testing/profiles/profileserver/user.js
+@@ -8,3 +8,7 @@
+ user_pref("dom.timeout.enable_budget_timer_throttling", false);
+ // Turn off update
+ user_pref("app.update.disabledForTesting", true);
++// Folio 2026-12-06: Folio Pages (built-in Dark Reader) off during PGO training. On the talos style-cache pages (1000 shadow
++// stylesheets) the slow instrumented build cannot keep up with Dark Reader's rewrites: its content process grew to 8+ GB and
++// OOM-killed every build since 2026-12-05. Dark Reader is JS (PGO trains C++), so nothing is lost. Release Folio is fine there.
++user_pref("folio.pages.enabled", false);

@@ -1,0 +1,25 @@
+--- a/browser/components/sessionstore/SessionSaver.sys.mjs
++++ b/browser/components/sessionstore/SessionSaver.sys.mjs
+@@ -121,10 +121,18 @@
+   #wasIdle = false;
+ 
+   constructor() {
+-    let idleService = Cc["@mozilla.org/widget/useridleservice;1"].getService(
+-      Ci.nsIUserIdleService
+-    );
+-    idleService.addIdleObserver(this, lazy.idleDelay);
++    // Folio (2026-11-27): the idle service refuses to start once shutdown has begun (nsUserIdleServiceGTK::GetInstance
++    // returns null). When the first window was set up in that state, this threw, and the exception aborted the whole
++    // session restore: Folio came back with a single New Tab and the saved tabs were dropped (the "lost tabs" bug,
++    // 13 times in Sammy's profile). Idle tracking only tunes how often the session is saved, so it is optional here.
++    try {
++      let idleService = Cc["@mozilla.org/widget/useridleservice;1"].getService(
++        Ci.nsIUserIdleService
++      );
++      idleService.addIdleObserver(this, lazy.idleDelay);
++    } catch (e) {
++      console.warn("SessionSaver: idle service unavailable, saving without idle tracking:", e);
++    }
+   }
+ 
+   /**

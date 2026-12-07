@@ -62,6 +62,9 @@ var FolioSidebar = {
     const full = snap();
     full.o = 1;
     root.style.setProperty("--folio-sidebar-inner", Math.round(side.getBoundingClientRect().width) + "px");
+    // The content keeps its exact resting width while the bar slides (padding measured, not assumed: icons-only has its
+    // own padding, and the old fixed 17 px squeezed its 42 px icon column, which drifted as it shrank. 2026-11-28).
+    root.style.setProperty("--folio-sidebar-pad", Math.round(full.ps + full.pe + full.b) + "px");
     root.setAttribute("folio-sidebar-animating", "");
     const zero = { w: 0, ps: 0, pe: 0, b: 0, o: 0 };
     if (!from) from = hide ? full : zero;
@@ -159,18 +162,40 @@ var FolioSidebar = {
     setTimeout(() => note.remove(), 1600);
   },
 
-  // Closing the last real tab must not close the window. Firefox can't show zero tabs, so that tab
-  // stays as a placeholder (blank, not in the list) and the empty state covers the page.
+  // The last tab (2026-11-27, Sammy: "forget that hidden tab thing"): a space always keeps one tab. If your only tab is a
+  // new tab it can't be closed (its x is greyed out, a press gives a small shake); if it's a page, closing it leaves a fresh
+  // new tab in its place. With other tabs open, it's an ordinary close. Every close path comes through here.
+  isNewTabPage(tab) {
+    const u = tab?.linkedBrowser?.currentURI?.spec || "about:blank";
+    return /^about:(home|newtab|blank|folio-newtab)$/.test(u.split(/[?#]/)[0]);
+  },
+  isLockedLastTab(tab) {
+    return !!tab && this.liveTabs(this.tabSpace(tab)).length <= 1 && this.isNewTabPage(tab);
+  },
   closeTabSafely(tab) {
-    if (tab.folioPlaceholder) return;
-    if (this.liveTabs(this.currentSpaceId()).length <= 1) {
-      tab.folioPlaceholder = true;
-      Services.prefs.setBoolPref("folio.emptyState", true);
-      tab.linkedBrowser.loadURI(Services.io.newURI("about:blank"), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
-      this.syncEmpty();
-      return;
+    if (!tab || tab.closing) return;
+    if (this.liveTabs(this.tabSpace(tab)).length <= 1) {
+      if (this.isNewTabPage(tab)) {
+        const row = [...document.querySelectorAll(".folio-side-tab")].find(r => this._rowTabs?.get(r) === tab);
+        row?.animate?.([{ transform: "translateX(0)" }, { transform: "translateX(-4px)" }, { transform: "translateX(4px)" }, { transform: "translateX(0)" }], { duration: 220, easing: "ease-in-out" });
+        return;
+      }
+      const fresh = gBrowser.addTrustedTab(Services.prefs.getStringPref("browser.newtab.url", "about:folio-newtab"), { index: tab._tPos + 1 });
+      this.setTabSpace(fresh, this.tabSpace(tab));
+      gBrowser.selectedTab = fresh;
     }
-    gBrowser.removeTab(tab);
+    if (this._origRemoveTab) this._origRemoveTab.call(gBrowser, tab); else gBrowser.removeTab(tab);
+  },
+  // The x of a locked last tab is greyed out (and says why).
+  markLastTab() {
+    if (!this._rowTabs) return;
+    for (const row of document.querySelectorAll(".folio-side-tab")) {
+      const tab = this._rowTabs.get(row), x = row.querySelector(".folio-side-tab-close");
+      if (!tab || !x) continue;
+      const locked = this.isLockedLastTab(tab);
+      x.toggleAttribute("folio-locked", locked);
+      x.setAttribute("tooltiptext", locked ? "Your only tab stays open" : "Close tab");
+    }
   },
   openMainMenu(x, y) {
     const ffMenu = document.getElementById("PanelUI-menu-button");
@@ -196,36 +221,11 @@ var FolioSidebar = {
   // Split view (Firefox's own, 2 tabs side by side): split `tab` with the current tab, or undo the split it's in.
   // Up to 4 tabs: Alt+click adds a tab to the split you're in; Alt+click a tab that's in it takes it out.
   toggleSplit(tab) {
-    try {
-      const sv = tab.splitview;
-      if (sv) {
-        if (sv.tabs.length <= 2) sv.unsplitTabs("menu_separate");
-        // 3-4 tabs: only this one steps out, right after the split (the way Firefox moves tabs out when unsplitting).
-        else {
-          // 3-4 tabs: Firefox keeps its own list of the split's tabs, so a tab can't just step out. Undo the split, then
-          // regroup the others once the old one is gone.
-          const rest = [...sv.tabs].filter(t => t !== tab);
-          const keep = gBrowser.selectedTab === tab ? rest[0] : gBrowser.selectedTab;
-          sv.unsplitTabs("menu_separate");
-          let tries = 0;
-          const regroup = () => {
-            if (rest.some(t => t.splitview) && tries++ < 40) { setTimeout(regroup, 25); return; }
-            try { gBrowser.addTabSplitView(rest, { trigger: "folio" }); gBrowser.selectedTab = keep; } catch (e) { console.warn("Folio split regroup:", e); }
-            this.renderTabs();
-          };
-          regroup();
-        }
-      } else if (tab !== gBrowser.selectedTab) {
-        const cur = gBrowser.selectedTab;
-        const group = cur.splitview ? [...cur.splitview.tabs] : [cur];
-        if (group.length >= 4) { window.FolioToast?.show("Split view holds up to 4 tabs"); return; }
-        if (cur.splitview) cur.splitview.addTabs([tab]);
-        else gBrowser.addTabSplitView([cur, tab], { trigger: "folio" });
-        gBrowser.selectedTab = cur;
-      }
-    } catch (e) { console.warn("Folio split view:", e); }
-    this.renderTabs();
+    if (!window.FolioSplit) return;
+    if (tab.splitview) FolioSplit.takeOut(tab);
+    else FolioSplit.splitWith(tab, "right");
   },
+
   // Split layout (folio.split.layout): columns / rows / grid, shown as an attribute the CSS reads.
   watchSplitLayout() {
     const apply = () => document.getElementById("tabbrowser-tabpanels")?.setAttribute("folio-split", Services.prefs.getStringPref("folio.split.layout", "columns"));
@@ -313,11 +313,10 @@ var FolioSidebar = {
         return avg;
       }
     }
-    // Nothing colorful (X's black mark): the dark main color.
-    const dark = px.filter(([r, g, b]) => Math.max(r, g, b) < 90);
-    if (dark.length > px.length / 2) return [0, 0, 0];
-    const avgAll = [0, 1, 2].map(k => Math.round(px.reduce((s, p) => s + p[k], 0) / Math.max(1, px.length)));
-    return avgAll;
+    // Nothing colorful: the icon's own mark decides, black or white (Sammy, 2026-11-27: GitHub's black circle = black,
+    // ChatGPT's white outlines = white). Averaging the two gave a flat grey.
+    const dark = px.filter(([r, g, b]) => Math.max(r, g, b) < 128).length;
+    return dark >= px.length - dark ? [0, 0, 0] : [255, 255, 255];
   },
 
   // Dominant color of a favicon URL. Fetched by chrome code (no CORS), drawn through an <img>.
@@ -353,6 +352,30 @@ var FolioSidebar = {
     })().catch(() => null);
   },
 
+  // The site's icon from Firefox's own icon store, as a data: URL (2026-11-27, Sammy: "GitHub's Essential turns into a G
+  // after a while"). Some icons (GitHub's SVG) can't be fetched from the tab's image address, so the Essential was saved
+  // with no icon and borrowed the open tab's; once that tab slept or the browser restarted, only the letter was left.
+  async placesIcon(pageUrl) {
+    const tryUrl = async (u) => {
+      try { const f = await PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(u), 64); return f?.dataURI?.spec || null; } catch (e) { return null; }
+    };
+    let icon = await tryUrl(pageUrl);
+    if (!icon) { try { icon = await tryUrl(new URL(pageUrl).origin + "/"); } catch (e) {} }
+    return icon && icon.startsWith("data:") ? icon : null;
+  },
+  // An Essential saved without its own icon gets one from the icon store, once, and keeps it.
+  healEssIcon(url) {
+    this._healing ??= new Set();
+    if (this._healing.has(url)) return;
+    this._healing.add(url);
+    this.placesIcon(url).then((icon) => {
+      if (!icon) return;
+      const list = this.essEntries();
+      if (!list.some(x => x.url === url && !x.icon)) return;
+      this.setEssEntries(list.map(x => x.url === url ? { ...x, icon } : x));
+    }).finally(() => this._healing.delete(url));
+  },
+
   // Unread badges on Essentials (Arc-style, night shift 2026-11-24): an open tab of the same site whose title carries a
   // count, "(3) WhatsApp" / "Inbox (12) - Gmail", puts that number on the tile. Runs on every tab update (titles change
   // there); the tiles themselves are only rebuilt when the saved list changes.
@@ -386,12 +409,16 @@ var FolioSidebar = {
     if (entry.color) tile.style.setProperty("--folio-ess-color", `rgb(${entry.color.join(",")})`);
     const letter = this.el("span", { class: "folio-ess-letter" }, host.replace(/^www\./, "").charAt(0).toUpperCase());
     const src = entry.icon || tab?.getAttribute("image") || "";
+    if (!entry.icon) this.healEssIcon(url);
     if (src) {
       const img = this.el("img", { class: "folio-ess-icon", src, alt: "" });
-      img.addEventListener("error", () => img.replaceWith(letter));
+      img.addEventListener("error", () => { img.replaceWith(letter); this.healEssIcon(url); });
       // Older essentials were saved without a color: read it from the icon once, and keep it.
+      // Also re-read tiles saved grey by the old rule (a black-and-white icon averaged to grey, 2026-11-27).
+      // Colorless tiles (black / white / grey) are re-read from the icon on every load: cheap (32 px) and keeps them right.
+      const savedGrey = entry.color && Math.max(...entry.color) - Math.min(...entry.color) < 12;
       img.addEventListener("load", () => {
-        if (entry.color) return;
+        if (entry.color && !savedGrey) return;
         try {
           const rgb = this.dominantColor(img);
           if (!rgb) return;
@@ -541,7 +568,10 @@ var FolioSidebar = {
   spaces() {
     let a = [];
     try { a = JSON.parse(Services.prefs.getStringPref("folio.spaces", "[]")); } catch (e) {}
-    return a.length ? a : [{ id: "s0", name: "Personal", color: "#9d8cff" }];
+    // The built-in first space: a house, with NO fixed color: it follows the wallpaper / see-through palette (2026-12-01, Sammy:
+    // "they shouldn't be purple or blue"). The old default purple that got saved along with an edited default space also means "auto".
+    const list = a.length ? a : [{ id: "s0", name: "Personal", icon: "svg:home.svg" }];
+    return list.map(s => s.color === "#9d8cff" ? { ...s, color: undefined } : s);
   },
   setSpaces(list) {
     Services.prefs.setStringPref("folio.spaces", JSON.stringify(list));
@@ -552,6 +582,8 @@ var FolioSidebar = {
   setFolders(list) {
     Services.prefs.setStringPref("folio.folders", JSON.stringify(list));
   },
+  // New spaces start with an icon, never a bare dot; the user can change or clear it.
+  DEFAULT_SPACE_ICONS: ["svg:briefcase.svg", "svg:book.svg", "svg:heart.svg", "svg:star.svg", "svg:rocket.svg", "svg:leaf.svg", "svg:music.svg", "svg:cafe.svg"],
   SPACE_COLORS: ["#7aa2f7", "#f7a27a", "#7af7b2", "#f77ab8", "#f7e27a", "#b07af7", "#7af7ef", "#f77a7a"],
   currentSpaceId() {
     const list = this.spaces();
@@ -628,7 +660,8 @@ var FolioSidebar = {
     // A cached wallpaper palette is showing while the image loads (FolioTheme.applyCached): keep its accent.
     if (window.FolioTheme?._holdAccent) return;
     const s = this.spaces().find(x => x.id === this.currentSpaceId());
-    const color = s?.color || "#9d8cff";
+    // A space with no color of its own (the default, new ones) follows the palette; with no palette at all: a neutral silver.
+    const color = s?.color || "#d4d4d8";
     document.documentElement.style.setProperty("--folio-accent", color);
     document.getElementById("folio-sidebar")?.style.setProperty("--folio-tint", color + "26");
   },
@@ -659,7 +692,7 @@ var FolioSidebar = {
     if (this._themeSyncing || this._switching) return;
     const id = this.currentSpaceId();
     const wp = Services.prefs.getStringPref(FolioTheme.PREF, "") || undefined;
-    const st = Services.prefs.getBoolPref("folio.seethrough", false) || undefined;
+    const st = Services.prefs.getBoolPref("folio.seethrough.active", false) || undefined;
     const list = this.spaces();
     const cur = list.find(x => x.id === id);
     if (!cur || ((cur.wallpaper || undefined) === wp && (cur.seethrough || undefined) === st)) return;
@@ -676,7 +709,7 @@ var FolioSidebar = {
     if (Services.prefs.getBoolPref("folio.spaces.themed", false)) return;
     Services.prefs.setBoolPref("folio.spaces.themed", true);
     const wp = Services.prefs.getStringPref(FolioTheme.PREF, "") || undefined;
-    const st = Services.prefs.getBoolPref("folio.seethrough", false) || undefined;
+    const st = Services.prefs.getBoolPref("folio.seethrough.active", false) || undefined;
     if (!wp && !st) return;
     this.setSpaces(this.spaces().map(s => ({ ...s, wallpaper: s.wallpaper || wp, seethrough: s.seethrough ?? st })));
   },
@@ -727,6 +760,8 @@ var FolioSidebar = {
   colorPopover(space, x, y) {
     document.querySelector(".folio-menu")?.remove();
     const row = this.el("div", { class: "folio-swatch-row" },
+      this.el("button", { class: "folio-swatch folio-swatch-auto" + (!space.color ? " selected" : ""), title: "Automatic: follows your wallpaper",
+        onclick: () => { this.setSpaceColor(space.id, undefined); this.closeMenu(pop); } }),
       ...this.SPACE_COLORS.map(c => this.el("button", {
         class: "folio-swatch" + (c === space.color ? " selected" : ""), style: `--sw: ${c}`, title: c,
         onclick: () => { this.setSpaceColor(space.id, c); this.closeMenu(pop); },
@@ -812,6 +847,39 @@ var FolioSidebar = {
   // no sign it finished. Now the Downloads button carries a progress ring while anything downloads (a spinning arc
   // when the size is unknown), and a notice says when a file is done (with "Show in folder") or failed.
   // Downloads that were already finished when the window opened are ignored.
+  // "Into the cart" for downloads (Sammy, 2026-11-28): the file's own icon pops up over the page, flies in an arc
+  // into the Downloads button and shrinks into it; the button then bounces once and its arrow plays.
+  flyToDownloads(button, d, done) {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const to = button.getBoundingClientRect();
+    if (reduce || !to.width) { done?.(); return; }
+    const page = gBrowser.selectedBrowser.getBoundingClientRect();
+    const sx = page.left + page.width / 2, sy = page.top + page.height / 2;
+    const ex = to.left + to.width / 2, ey = to.top + to.height / 2;
+    const ext = (PathUtils.filename(d.target?.path || "").match(/\.([A-Za-z0-9]{1,8})$/) || [, "bin"])[1].toLowerCase();
+    const fly = document.createElementNS(this.HTML_NS, "div");
+    fly.className = "folio-dl-fly";
+    const img = document.createElementNS(this.HTML_NS, "img");
+    img.src = `moz-icon://.${ext}?size=48`; // the system's icon for this file type
+    fly.append(img);
+    fly.style.left = sx - 28 + "px"; fly.style.top = sy - 28 + "px";
+    document.documentElement.append(fly);
+    const dx = ex - sx, dy = ey - sy;
+    const arc = -Math.min(160, Math.abs(dx) * 0.5 + 60); // rises, then drops into the button
+    const anim = fly.animate([
+      { transform: "translate(0, 0) scale(0.4)", opacity: 0 },
+      { transform: "translate(0, -18px) scale(1.12)", opacity: 1, offset: 0.16 },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 + arc}px) scale(0.85)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${dx}px, ${dy}px) scale(0.22)`, opacity: 0.4 },
+    ], { duration: 820, easing: "cubic-bezier(0.45, 0, 0.25, 1)", fill: "forwards" });
+    anim.onfinish = () => {
+      fly.remove();
+      button.animate([{ transform: "scale(1)" }, { transform: "scale(1.28)" }, { transform: "scale(0.94)" }, { transform: "scale(1)" }],
+        { duration: 380, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      done?.();
+    };
+  },
+
   watchDownloads(list, button, svg) {
     const active = new Set();
     const announced = new WeakSet();
@@ -847,7 +915,7 @@ var FolioSidebar = {
       onDownloadAdded: (d) => {
         if (d.stopped) return; // old entries from history
         active.add(d);
-        svg?.folioPlay?.();
+        if (isMine()) this.flyToDownloads(button, d, () => svg?.folioPlay?.()); else svg?.folioPlay?.();
         update();
       },
       onDownloadChanged: (d) => {
@@ -875,8 +943,12 @@ var FolioSidebar = {
   newSpace() {
     const list = this.spaces();
     const id = "s" + Date.now().toString(36);
-    const color = this.SPACE_COLORS[list.length % this.SPACE_COLORS.length];
-    this.setSpaces([...list, { id, name: "Space " + (list.length + 1), color }]);
+    const icon = this.DEFAULT_SPACE_ICONS[(list.length - 1) % this.DEFAULT_SPACE_ICONS.length];
+    // A new space keeps the look you have now (same wallpaper, same see-through), so it follows the same palette instead of
+    // starting bare and switching your wallpaper / see-through off (2026-12-01, Sammy: "what about new spaces?!").
+    const wallpaper = Services.prefs.getStringPref(FolioTheme.PREF, "") || undefined;
+    const seethrough = Services.prefs.getBoolPref("folio.seethrough", false) || undefined;
+    this.setSpaces([...list, { id, name: "Space " + (list.length + 1), icon, wallpaper, seethrough }]); // no color: follows the wallpaper
     this.switchSpace(id);
   },
 
@@ -900,7 +972,7 @@ var FolioSidebar = {
     "extension-puzzle.svg", "eye.svg", "fast-food.svg", "fish.svg",
     "flag.svg", "flame.svg", "flask.svg", "folder.svg",
     "game-controller.svg", "globe-1.svg", "globe.svg", "grid-2x2.svg",
-    "grid-3x3.svg", "heart.svg", "ice-cream.svg", "image.svg",
+    "grid-3x3.svg", "heart.svg", "home.svg", "ice-cream.svg", "image.svg",
     "inbox.svg", "key.svg", "layers.svg", "leaf.svg",
     "lightning.svg", "location.svg", "lock-closed.svg", "logo-rss.svg",
     "logo-usd.svg", "mail.svg", "map.svg", "megaphone.svg",
@@ -962,8 +1034,12 @@ var FolioSidebar = {
     if (bottom && bar.parentNode !== bottom) bottom.append(bar);
     let label = document.getElementById("folio-space-name");
     if (!label) {
-      label = this.el("div", { id: "folio-space-name" });
+      label = this.el("div", { id: "folio-space-name", title: "Edit this space" });
       bar.after(label);
+      // Click (or right-click) the current space's name: the same menu as its button's, with "Edit space…" first.
+      const open = (e) => { e.preventDefault(); const cs = this.spaces().find(s => s.id === this.currentSpaceId()); const r = label.getBoundingClientRect(); if (cs) this.spaceMenu(cs, r.left + 8, r.bottom + 2, label); };
+      label.addEventListener("click", open);
+      label.addEventListener("contextmenu", open);
     }
     // Right under the Essentials (they share the tab list's container), above folders and tabs.
     const tabsList = document.getElementById("folio-sidebar-tabs");
@@ -976,7 +1052,7 @@ var FolioSidebar = {
     if (label.textContent !== name) {
       const from = list.findIndex(s => s.name === label.textContent), to = list.findIndex(s => s.id === cur);
       label.replaceChildren(this.spaceIconNode(space?.icon, "folio-space-name-icon") || "", this.el("span", {}, name));
-      label.hidden = list.length < 2 || !name;
+      label.hidden = !name; // shown with one space too: it is how you reach "Edit space" (click it)
       if (from >= 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const dx = to > from ? 14 : -14;
         label.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,0,0,1)" });
@@ -1021,10 +1097,10 @@ var FolioSidebar = {
     view.hidden = false;
     const order = this.spaces();
     const draft = {
-      icon: space?.icon || null,
-      color: space?.color || this.SPACE_COLORS[order.length % this.SPACE_COLORS.length],
-      wallpaper: space?.wallpaper,
-      seethrough: !!space?.seethrough,
+      icon: space ? (space.icon || null) : this.DEFAULT_SPACE_ICONS[(order.length - 1) % this.DEFAULT_SPACE_ICONS.length],
+      color: space?.color, // undefined = automatic (follows the wallpaper)
+      wallpaper: space ? space.wallpaper : (Services.prefs.getStringPref(FolioTheme.PREF, "") || undefined),
+      seethrough: space ? !!space.seethrough : Services.prefs.getBoolPref("folio.seethrough", false),
       separate: !!space?.separate,
     };
     const made = []; // wallpaper files made in this form: deleted again if it is cancelled
@@ -1038,6 +1114,11 @@ var FolioSidebar = {
     if (editing) create.removeAttribute("disabled");
     name.addEventListener("input", () => { if (name.value.trim()) create.removeAttribute("disabled"); else create.setAttribute("disabled", "true"); });
     const swatches = this.el("div", { class: "folio-create-swatches", hidden: "true" },
+      (() => {
+        const sw = this.el("button", { class: "folio-swatch folio-swatch-auto" + (!draft.color ? " selected" : ""), title: "Automatic: follows your wallpaper",
+          onclick: () => { draft.color = undefined; for (const o of swatches.children) o.classList.toggle("selected", o === sw); } });
+        return sw;
+      })(),
       ...this.SPACE_COLORS.map(c => {
         const sw = this.el("button", { class: "folio-swatch" + (c === draft.color ? " selected" : ""), style: `--sw: ${c}`, title: c,
           onclick: () => { draft.color = c; for (const o of swatches.children) o.classList.toggle("selected", o === sw); } });
@@ -1240,7 +1321,102 @@ var FolioSidebar = {
       this.animateFolder(e, e.open);
     }
     if (e.name.getAttribute("value") !== f.name) e.name.setAttribute("value", f.name);
+    if (f.island) this.dressIsland(e, f);
     return e;
+  },
+
+  // ---- Tab Islands (2026-11-27 redesign, Sammy: "they should be colored, the tab's side or something"): not a folder.
+  // The island's tabs sit in a frame tinted in the island's color, with a color bar down their side. Click the bar to
+  // collapse the island to one compact row (its color, its sites' icons, how many tabs); click that row to open it.
+  // Right-click: color, new tab in island, ungroup, close island. Stored as a folder with island:true (+ color).
+  ISLAND_COLORS: ["#ff3b5c", "#ff8a2a", "#f5cf2a", "#e4e0ff", "#a35cff", "#5d6bff", "#3fd6ff", "#2fe3b4", "#5fe05a"],
+  islandColor(f) {
+    if (f.color) return f.color;
+    // Older islands without a color: a stable one from the id.
+    let h = 0;
+    for (const c of f.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return this.ISLAND_COLORS[h % this.ISLAND_COLORS.length];
+  },
+  nextIslandColor(spaceId) {
+    // Random (Sammy, 2026-11-27: "color them randomly, not just red"): any color not already used in this space.
+    const used = this.folders().filter(f => f.island && f.spaceId === spaceId).map(f => this.islandColor(f));
+    const free = this.ISLAND_COLORS.filter(c => !used.includes(c));
+    const pool = free.length ? free : this.ISLAND_COLORS;
+    return pool[Math.floor(Math.random() * pool.length)];
+  },
+  dressIsland(e, f) {
+    if (!e.bar) {
+      e.el.classList.add("folio-island");
+      const bar = document.createXULElement("box");
+      bar.className = "folio-island-bar";
+      bar.setAttribute("tooltiptext", "Click to collapse or open this island");
+      bar.addEventListener("click", (ev) => { if (ev.button === 0) { ev.stopPropagation(); this.toggleFolder(f.id); } });
+      bar.addEventListener("contextmenu", (ev) => { ev.preventDefault(); ev.stopPropagation(); this.islandMenu(f.id, ev.clientX, ev.clientY); });
+      const faces = document.createXULElement("hbox");
+      faces.className = "folio-island-faces";
+      e.head.insertBefore(faces, e.head.firstChild);
+      e.el.append(bar);
+      e.bar = bar; e.faces = faces;
+      // The head is the collapsed row: right-click there is the island menu too (not the folder one).
+      e.head.addEventListener("contextmenu", (ev) => { ev.stopImmediatePropagation(); ev.preventDefault(); this.islandMenu(f.id, ev.clientX, ev.clientY); }, true);
+    }
+    e.el.style.setProperty("--island", this.islandColor(f));
+  },
+  fillIsland(e, members) {
+    if (!e.faces) return;
+    // The site's own icon: the tab's favicon, or (tab not loaded yet) the local favicon store. Never the generic
+    // globe (Sammy, 2026-11-27): a site with no icon at all is left out of the row.
+    const iconOf = (t) => {
+      const img = t.getAttribute("image");
+      if (img) return img;
+      const url = t.linkedBrowser?.currentURI?.spec || "";
+      return /^https?:/.test(url) ? "page-icon:" + url : "";
+    };
+    const want = [...new Set(members.map(iconOf).filter(Boolean))].slice(0, 4);
+    const have = [...e.faces.children].map(i => i.getAttribute("src"));
+    if (want.join("|") !== have.join("|")) {
+      e.faces.replaceChildren(...want.map(src => {
+        const i = document.createElementNS("http://www.w3.org/1999/xhtml", "img");
+        i.addEventListener("error", () => i.remove(), { once: true });
+        i.setAttribute("src", src);
+        return i;
+      }));
+    }
+    e.count.setAttribute("value", members.length === 1 ? "1 tab" : members.length + " tabs");
+  },
+  islandMenu(id, x, y) {
+    const f = this.folders().find(z => z.id === id);
+    if (!f) return;
+    const members = [...gBrowser.tabs].filter(t => this.tabFolder(t) === id);
+    this.showMenu(x, y, [
+      [f.open ? "Collapse island" : "Open island", () => this.toggleFolder(id)],
+      ["New tab in island", () => {
+        const tab = gBrowser.addTrustedTab(Services.prefs.getStringPref("browser.newtab.url", "about:newtab") || "about:newtab");
+        const last = members.at(-1);
+        if (last) gBrowser.moveTabAfter(tab, last);
+        this.setTabSpace?.(tab, f.spaceId);
+        this.setTabFolder(tab, id);
+        if (!f.open) this.setFolders(this.folders().map(z => z.id === id ? { ...z, open: true } : z));
+        gBrowser.selectedTab = tab;
+        this.renderTabs();
+      }],
+      ["Ungroup island", () => this.deleteFolder(id, false)],
+      "-",
+      [members.length > 1 ? `Close island (${members.length} tabs)` : "Close island", () => this.deleteFolder(id, true), { danger: true }],
+    ]);
+    // Color swatches on top (Opera's 9 marker colors, our shades).
+    const menu = document.querySelector(".folio-menu");
+    if (!menu) return;
+    const cur = this.islandColor(f);
+    const row = this.el("div", { class: "folio-island-swatches" }, ...this.ISLAND_COLORS.map(c => this.el("button", {
+      class: "folio-island-swatch" + (c === cur ? " selected" : ""), style: `--c:${c}`, title: "Island color",
+      onclick: () => {
+        this.setFolders(this.folders().map(z => z.id === id ? { ...z, color: c } : z));
+        this.closeMenu(menu);
+        this.renderTabs();
+      },
+    })));
+    menu.prepend(row, this.el("div", { class: "folio-menu-sep" }));
   },
 
   // Zen's timing: open ~200 ms ease-out, close ~170 ms. XUL boxes can't animate grid rows, so the
@@ -1253,17 +1429,32 @@ var FolioSidebar = {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!body.animate || reduce) { body.style.height = open ? "" : "0px"; return; }
     const from = body.getBoundingClientRect().height;
-    const to = open ? e.inner.getBoundingClientRect().height : 0;
-    const anim = body.animate(
-      [{ height: from + "px", opacity: open ? 0 : 1 }, { height: to + "px", opacity: open ? 1 : 0 }],
-      { duration: open ? 200 : 170, easing: open ? "cubic-bezier(0, 0, 0.2, 1)" : "cubic-bezier(0.4, 0, 1, 1)" }
-    );
-    e.anim = anim;
-    anim.onfinish = () => {
-      if (e.anim !== anim) return;
-      e.anim = null;
-      body.style.height = open ? "" : "0px";
-    };
+    // Measure after renderTabs has put the folder's rows back in (it runs right after this, synchronously): measured
+    // here, an opening folder was still empty, so it animated 0 -> 0 px and then popped open at the end (2026-11-27).
+    const token = e.animToken = (e.animToken || 0) + 1;
+    queueMicrotask(() => {
+      if (e.animToken !== token) return;
+      // scrollHeight, not the box: inside a 0 px body the inner box is squeezed to 0 too, so its rect said 0 and
+      // the folder animated 0 -> 0 px, then popped open at the end.
+      const to = open ? Math.max(e.inner.getBoundingClientRect().height, e.inner.scrollHeight) : 0;
+      // Opening: same curve and length as the header shrinking (browser-shared.css), so the two finish together.
+      // The fade is done by the middle, so the rows are already visible while the height grows.
+      const anim = open
+        ? body.animate(
+            [{ height: from + "px", opacity: 0 }, { opacity: 1, offset: 0.5 }, { height: to + "px", opacity: 1 }],
+            { duration: 240, easing: "cubic-bezier(.22, 1, .36, 1)" }
+          )
+        : body.animate(
+            [{ height: from + "px", opacity: 1 }, { height: to + "px", opacity: 0 }],
+            { duration: 170, easing: "cubic-bezier(0.4, 0, 1, 1)" }
+          );
+      e.anim = anim;
+      anim.onfinish = () => {
+        if (e.anim !== anim) return;
+        e.anim = null;
+        body.style.height = open ? "" : "0px";
+      };
+    });
   },
 
   toggleFolder(id) {
@@ -1336,6 +1527,25 @@ var FolioSidebar = {
       );
     }
     setTimeout(() => { el.remove(); this.renderTabs(); }, reduce ? 0 : 190);
+  },
+
+  // Tab Islands (2026-11-27, Sammy: "let's do it"; Settings > Tab Management, folio.tabs.islands).
+  // A link opened in a new tab joins the page it came from in a folder named after that site: the page's folder if it
+  // has one, or a new one with both. It is a normal Folio folder: rename it, collapse it, delete it.
+  islandFor(tab) {
+    if (!Services.prefs.getBoolPref("folio.tabs.islands", false)) return;
+    const op = tab.openerTab;
+    if (!op || op === tab || op.closing || op.folioPlaceholder || op.pinned || !op.parentNode) return;
+    if (this.tabSpace(op) !== this.tabSpace(tab)) return;
+    const uri = op.linkedBrowser?.currentURI;
+    if (!uri || !/^https?$/.test(uri.scheme)) return;
+    const have = this.tabFolder(op);
+    if (have && this.folders().some(f => f.id === have)) { this.setTabFolder(tab, have); return; }
+    const id = "f" + Date.now().toString(36);
+    const name = (this.hostOf(uri.spec) || "Island").replace(/^www\./, "");
+    this.setFolders([...this.folders(), { id, name, spaceId: this.tabSpace(op), open: true, island: true, color: this.nextIslandColor(this.tabSpace(op)) }]);
+    this.setTabFolder(op, id);
+    this.setTabFolder(tab, id);
   },
 
   newFolderFrom(a, b) {
@@ -1421,7 +1631,7 @@ var FolioSidebar = {
     const host = this.hostOf(url);
     if (this.isEssentialHost(host)) { this.toggleEssentialFor(url); return; }
     const color = await this.brandColor(tab.getAttribute("image"));
-    const icon = await this.iconDataUrl(tab.getAttribute("image"));
+    const icon = (await this.iconDataUrl(tab.getAttribute("image"))) || (await this.placesIcon(url));
     if (this.isEssentialHost(host) || !tab.parentNode) return;
     this.toggleEssentialFor(url, color, icon);
   },
@@ -1451,14 +1661,9 @@ var FolioSidebar = {
       if (r) items.push(["Remove route", () => window.FolioRouting.setRoutes(window.FolioRouting.routes().filter(x => x !== r && !(x.value === r.value && x.match === r.match && x.space === r.space)))]);
       items.push(["Zen this page", () => { gBrowser.selectedTab = tab; window.FolioZen?.start(tab.linkedBrowser); }]);
     }
-    if (tab.splitview) {
-      const L = { columns: "Side by side", rows: "Stacked", grid: "Grid" };
-      const cur = Services.prefs.getStringPref("folio.split.layout", "columns");
-      const next = { columns: "rows", rows: "grid", grid: "columns" }[cur] || "rows";
-      items.push([`Split layout: ${L[next]}`, () => Services.prefs.setStringPref("folio.split.layout", next)]);
-      items.push(["Close split view", () => this.toggleSplit(tab)]);
-    }
-    else if (tab !== gBrowser.selectedTab && gBrowser.addTabSplitView) items.push(["Split with this tab", () => this.toggleSplit(tab)]);
+    // Split view (FolioSplit): layouts, swap, take out, close; or split this tab with the current one.
+    const splitItems = window.FolioSplit?.menuItems(tab) || [];
+    if (splitItems.length) { items.push("-"); items.push(...splitItems); items.push("-"); }
     if (/^https?:/.test(url)) {
       items.push(["Share...", () => window.FolioShare?.open(tab)]);
       items.push(["Copy link as Markdown", () => { gBrowser.selectedTab = tab; window.FolioActions?.copyURL(true); }]);
@@ -1516,7 +1721,17 @@ var FolioSidebar = {
           this._drag = { tab, row, over: null };
           row.classList.add("folio-dragging");
           row.style.pointerEvents = "none";
+          // Keep getting the pointer while it is over a web page (pages otherwise swallow it): for split view drops.
+          try { document.getElementById("folio-sidebar-tabs")?.setPointerCapture(ev.pointerId); } catch (e) {}
         }
+        // Over the page: split view drop zones (left / right / above / below), not a sidebar drop.
+        if (window.FolioSplit && !FolioSplit.overSidebar(ev.clientX, ev.clientY)) {
+          const prev = this._drag.over;
+          prev?.node?.classList.remove("folio-drop", "folio-drop-before", "folio-drop-after");
+          this._drag.over = FolioSplit.hover(tab, ev.clientX, ev.clientY) ? { kind: "split", node: null } : null;
+          return;
+        }
+        window.FolioSplit?.clear();
         const el = document.elementFromPoint(ev.clientX, ev.clientY);
         const head = el?.closest?.("[folio-folder-id]");
         const other = el?.closest?.(".folio-side-tab");
@@ -1558,6 +1773,8 @@ var FolioSidebar = {
         this._justDragged = true;
         setTimeout(() => { this._justDragged = false; }, 200);
         const o = d.over;
+        if (o?.kind === "split") { window.FolioSplit?.drop(); this.renderTabs(); return; }
+        window.FolioSplit?.clear();
         if ((o?.kind === "before" || o?.kind === "after") && o.tab && o.tab !== d.tab) {
           if (o.kind === "before") gBrowser.moveTabBefore(d.tab, o.tab);
           else gBrowser.moveTabAfter(d.tab, o.tab);
@@ -1589,6 +1806,10 @@ var FolioSidebar = {
     const list = document.getElementById("folio-sidebar-tabs");
     if (!list || typeof gBrowser == "undefined") return;
     if (this._drag) { this._pendingRender = true; return; }
+    // Restoring the last session: Firefox creates the tabs first and hands them their saved space only afterwards, so for a
+    // moment every restored tab looked like it was in the current space (Sammy, 2026-11-27: "I see that space's old tabs for
+    // a split second, then my tabs"). Draw nothing until the window is restored, then draw once and fade the list in.
+    if (this._holdRestore) { this._pendingRestoreRender = true; return; }
     this._rows = this._rows || new Map();
     this._folderEls = this._folderEls || new Map();
     this.applySpaces();
@@ -1685,6 +1906,7 @@ var FolioSidebar = {
           const fe = this.folderEl(item.folder);
           const members = tabs.filter(t => this.tabFolder(t) === item.folder.id);
           fe.count.setAttribute("value", String(members.length));
+          if (item.folder.island) this.fillIsland(fe, members);
           fe.inner.replaceChildren(...members.map(t => this.rowFor(t)));
           list.append(fe.el);
         }
@@ -1816,13 +2038,10 @@ var FolioSidebar = {
     // Bottom buttons. Inline oncommand attributes don't run in browser chrome (CSP blocks them),
     // so the handlers are attached here, by id.
     // Settings opens a small menu above the button: Folio's own settings, or Firefox's.
-    document.getElementById("folio-side-settings")?.addEventListener("command", (e) => {
-      const r = e.currentTarget.getBoundingClientRect();
-      this.showMenu(r.left, r.top - 4, [
-        // The two logos as plain white marks (Sammy, 2026-11-26), like the other menu icons.
-        ["Folio settings", () => openTrustedLinkIn("about:folio", "tab"), { icon: "branding/content/folio-mark.svg" }],
-        ["Firefox settings", () => openTrustedLinkIn("about:preferences", "tab"), { icon: "browser/content/folio-settings/logos/firefox.svg" }],
-      ]);
+    // The gear opens Folio's settings, straight away (2026-11-27, Sammy: "no Firefox"). Every click opens a new
+    // settings tab: reusing an existing one selected a tab in another space, which the sidebar doesn't show (2026-11-27).
+    document.getElementById("folio-side-settings")?.addEventListener("command", () => {
+      openTrustedLinkIn("about:folio", "tab");
     });
     // The ≡ button: Folio's own menu with icons (Zen's second bottom icon). Firefox's full menu stays one click away.
     const ffMenu = document.getElementById("PanelUI-menu-button");
@@ -1843,13 +2062,95 @@ var FolioSidebar = {
       proxy.addEventListener("command", () => { const rr = proxy.getBoundingClientRect(); this.openMainMenu(rr.left, rr.top - 4); });
       bottomRow.append(proxy);
     }
-    document.getElementById("folio-side-downloads")?.addEventListener("command", () => this.toggleView("downloads"));
+    // 2026-12-02 (Sammy): with the sidebar hidden or collapsed, the button opened the downloads list inside the
+    // invisible sidebar and looked dead. Then it opens Firefox's downloads popup, anchored under this button.
+    document.getElementById("folio-side-downloads")?.addEventListener("command", (e) => {
+      if (this.sidebarShowsViews()) { this.toggleView("downloads"); return; }
+      this.downloadsPopup(e.currentTarget);
+    });
+    // Downloads is a real toolbar widget (Sammy, 2026-11-28: "every UI can be moved"): drag it anywhere, Folio keeps
+    // the spot (browser.uiCustomization.state). Its default place is right after the Sound button.
+    try {
+      const { CustomizableUI } = ChromeUtils.importESModule("moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs");
+      const ID = "folio-side-downloads";
+      if (!CustomizableUI.getWidget(ID)?.provider || CustomizableUI.getWidget(ID).provider === CustomizableUI.PROVIDER_XUL) {
+        CustomizableUI.createWidget({
+          id: ID, type: "custom", defaultArea: CustomizableUI.AREA_NAVBAR, removable: true,
+          label: "Downloads", tooltiptext: "Downloads",
+          onBuild: (doc) => {
+            let el = doc.getElementById(ID);
+            if (!el) { el = doc.createXULElement("toolbarbutton"); el.id = ID; el.setAttribute("data-folio-icon", "download"); }
+            el.classList.add("folio-side-button", "toolbarbutton-1", "chromeclass-toolbar-additional");
+            el.setAttribute("label", "Downloads");
+            return el;
+          },
+        });
+      }
+      // Folio's own top-row buttons go FIRST in the saved layout, before any extension button (2026-11-28): extension
+      // buttons are built late, and Firefox's toolbar builder lost the Sound button placed after them (and after the
+      // Extensions button, which lives in the address bar). On-screen order is CSS, so this never changes the look.
+      // Runs once per window after startup; nothing moves while the toolbar builds or when the user pins.
+      setTimeout(() => {
+        try {
+          const core = ["folio-side-downloads", "sidebar-button", "back-button", "forward-button", "stop-reload-button"];
+          const ids = CustomizableUI.getWidgetIdsInArea(CustomizableUI.AREA_NAVBAR);
+          const ok = core.filter(c => ids.includes(c)).every((c, i) => ids.indexOf(c) === i);
+          if (!ok) for (const c of core.slice().reverse()) {
+            const p = CustomizableUI.getPlacementOfWidget(c);
+            if (p && p.area === CustomizableUI.AREA_NAVBAR) CustomizableUI.moveWidgetWithinArea(c, 0);
+          }
+          // A button that is in the layout but was never built (the Sound button, at every start in Sammy's profile):
+          // re-add it at the same place, which builds it.
+          for (const c of core) {
+            const p = CustomizableUI.getPlacementOfWidget(c);
+            if (p && p.area === CustomizableUI.AREA_NAVBAR && !document.getElementById(c)) {
+              CustomizableUI.removeWidgetFromArea(c);
+              CustomizableUI.addWidgetToArea(c, CustomizableUI.AREA_NAVBAR, p.position);
+            }
+          }
+          // Pinned extensions (Firefox appends them after the Extensions button): just before the address bar.
+          const now = CustomizableUI.getWidgetIdsInArea(CustomizableUI.AREA_NAVBAR), u = now.indexOf("urlbar-container");
+          for (const wid of now.slice(u + 1)) {
+            if (wid !== "unified-extensions-button") CustomizableUI.moveWidgetWithinArea(wid, CustomizableUI.getPlacementOfWidget("urlbar-container").position);
+          }
+        } catch (e) { console.warn("Folio toolbar order:", e); }
+      }, 0);
+      // PINNED extensions are built even later (when each extension starts) and were lost the same way: any extension
+      // button placed in the toolbar but missing on screen is re-added at its place. Checked as extensions finish loading.
+      const healPins = () => {
+        try {
+          for (const wid of CustomizableUI.getWidgetIdsInArea(CustomizableUI.AREA_NAVBAR)) {
+            if (!/-browser-action$/.test(wid) || document.getElementById(wid)) continue;
+            const w = CustomizableUI.getWidget(wid);
+            if (!w || w.provider !== CustomizableUI.PROVIDER_API) continue; // its extension isn't running (yet)
+            const p = CustomizableUI.getPlacementOfWidget(wid);
+            CustomizableUI.removeWidgetFromArea(wid);
+            CustomizableUI.addWidgetToArea(wid, CustomizableUI.AREA_NAVBAR, p.position);
+          }
+          // At most 2 pinned (Sammy, 2026-11-28): extra ones go back to the Extensions panel, still one click away.
+          const pins = CustomizableUI.getWidgetIdsInArea(CustomizableUI.AREA_NAVBAR).filter(w => /-browser-action$/.test(w));
+          for (const wid of pins.slice(2)) CustomizableUI.addWidgetToArea(wid, "unified-extensions-area");
+        } catch (e) { console.warn("Folio pinned extensions:", e); }
+      };
+      for (const ms of [3000, 8000, 15000]) setTimeout(healPins, ms);
+      if (!CustomizableUI.getPlacementOfWidget(ID)) {
+        const snd = CustomizableUI.getPlacementOfWidget("sidebar-button");
+        CustomizableUI.addWidgetToArea(ID, CustomizableUI.AREA_NAVBAR, snd ? snd.position + 1 : 0);
+      }
+    } catch (e) { console.warn("Folio downloads widget:", e); }
     document.getElementById("folio-side-history")?.addEventListener("command", () => this.toggleView("history"));
     this._rowTabs = new WeakMap();
     this._rows = new Map();
     this._folderEls = new Map();
     // A new tab joins the current space; a selected tab remembers when it was last used.
     gBrowser.tabContainer.addEventListener("TabOpen", (e) => { if (!e.target.folioSpace) this.setTabSpace(e.target, this.currentSpaceId()); });
+    // Tab Islands (before the redraw listeners below, so the new row is drawn in its island straight away).
+    gBrowser.tabContainer.addEventListener("TabOpen", (e) => this.islandFor(e.target));
+    gBrowser.tabContainer.addEventListener("TabSelect", (e) => {
+      const id = this.tabFolder(e.target);
+      const f = id && this.folders().find(z => z.id === id && z.island && !z.open);
+      if (f) { this.setFolders(this.folders().map(z => z.id === id ? { ...z, open: true } : z)); this.renderTabs(); }
+    });
     gBrowser.tabContainer.addEventListener("TabSelect", (e) => { e.target.folioLast = Date.now(); });
     // Session restore (2026-11-26 bug: relaunching moved every tab into the current space): restored tabs are created
     // first (TabOpen above stamps the current space on them), and their saved values arrive just before SSTabRestoring.
@@ -1866,6 +2167,30 @@ var FolioSidebar = {
     });
     // Lazy restored tabs never fire SSTabRestoring until opened: redraw once the whole window is restored.
     window.addEventListener("SSWindowRestored", () => { clearTimeout(this._restoreRender); this._restoreRender = setTimeout(() => this.renderTabs(), 50); });
+    // The first window of a start that restores a session waits for it (with a 2.5 s safety limit), then shows the list once.
+    {
+      let firstWindow = true;
+      for (const w of Services.wm.getEnumerator("navigator:browser")) if (w !== window) { firstWindow = false; break; }
+      const startingUp = (Date.now() - Services.startup.getStartupInfo().process.getTime()) < 30000;
+      const restoring = Services.prefs.getIntPref("browser.startup.page", 1) === 3 || Services.prefs.getBoolPref("browser.sessionstore.resume_session_once", false);
+      if (firstWindow && startingUp && restoring) {
+        this._holdRestore = true;
+        const list = document.getElementById("folio-sidebar-tabs");
+        list?.style.setProperty("opacity", "0");
+        const release = () => {
+          if (!this._holdRestore) return;
+          this._holdRestore = false;
+          clearTimeout(safety);
+          this.renderTabs();
+          if (list) {
+            list.style.removeProperty("opacity");
+            if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) list.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+          }
+        };
+        const safety = setTimeout(release, 2500);
+        window.addEventListener("SSWindowRestored", () => setTimeout(release, 30), { once: true });
+      }
+    }
     // Tab list follows the browser's tabs.
     for (const ev of ["TabOpen", "TabClose", "TabSelect", "TabAttrModified", "TabMove"]) {
       gBrowser.tabContainer.addEventListener(ev, () => { FolioSidebar.syncEmpty(); FolioSidebar.renderTabs(); });
@@ -1911,20 +2236,26 @@ var FolioSidebar = {
         }
       },
     });
-    Services.prefs.addObserver("folio.essentials", () => FolioSidebar.renderTabs());
+    // Pref watchers of THIS window, removed when it closes (2026-12-04: they were never removed; a closed window could stay in memory through them).
+    const watched = [];
+    const watchPref = (p, f) => { Services.prefs.addObserver(p, f); watched.push([p, f]); };
+    window.addEventListener("unload", () => { for (const [p, f] of watched) Services.prefs.removeObserver(p, f); }, { once: true });
+    watchPref("folio.essentials", () => FolioSidebar.renderTabs());
     // The settings page changes these: apply them at once.
-    Services.prefs.addObserver("folio.sidebar.hidden", () => FolioSidebar.apply());
+    watchPref("folio.sidebar.hidden", () => FolioSidebar.apply());
     // Wallpaper theme: apply at startup and whenever the wallpaper changes.
-    Services.prefs.addObserver(FolioTheme.PREF, () => { FolioTheme.apply(); FolioSidebar.syncCurrentSpaceFromPrefs(); });
-    Services.prefs.addObserver("folio.seethrough", () => { FolioTheme.apply(); FolioSidebar.syncCurrentSpaceFromPrefs(); });
+    watchPref(FolioTheme.PREF, () => { FolioTheme.apply(); FolioSidebar.syncCurrentSpaceFromPrefs(); });
+    watchPref(FolioTheme.OVERRIDES, () => FolioTheme.apply());
+    watchPref("folio.wallpaper.", () => FolioTheme.applyGlass());
+    watchPref("folio.seethrough.active", () => { FolioTheme.apply(); FolioSidebar.syncCurrentSpaceFromPrefs(); });
     FolioTheme.apply();
     window.FolioZoom?.ensureDefault();
-    ChromeUtils.importESModule("resource:///modules/FolioSkins.sys.mjs").FolioSkins.start();
+    // (site theming is native now: FolioPages.sys.mjs starts from folio-window.js; the old FolioSkins bridge is gone)
     // Built-in ad blocker (native, in Firefox's network layer; off unless folio.blocker.enabled). Once per app.
     try { ChromeUtils.importESModule("resource:///modules/FolioBlocker.sys.mjs").FolioBlocker.init(); } catch (e) { console.warn("Folio blocker:", e); }
-    Services.prefs.addObserver("folio.sidebar.width", () => FolioSidebar.apply());
-    Services.prefs.addObserver("folio.sidebar.icons", () => { FolioSidebar.apply(); window.dispatchEvent(new Event("resize")); });
-    Services.prefs.addObserver("folio.sidebar.right", () => requestAnimationFrame(() => window.dispatchEvent(new Event("resize"))));
+    watchPref("folio.sidebar.width", () => FolioSidebar.apply());
+    watchPref("folio.sidebar.icons", () => { FolioSidebar.apply(); window.dispatchEvent(new Event("resize")); });
+    watchPref("folio.sidebar.right", () => requestAnimationFrame(() => window.dispatchEvent(new Event("resize"))));
     // Search suggestions in the address bar start ON (the urlbar's own default is an opt-in). They go only to the
     // engine the user picked in the tour. Once: after that the user's choice in settings is respected.
     if (!Services.prefs.getBoolPref("folio.defaults.suggestionsOn", false)) {
@@ -1950,12 +2281,13 @@ var FolioSidebar = {
       run.n++;
       if (run.startsEmpty && run.n % 2 === 0) gBrowser.selectedTab = gBrowser.addTrustedTab(Services.prefs.getStringPref("browser.newtab.url", "about:folio-newtab"));
     }, true);
-    // Quit while in the empty state: the window opens with only Firefox's blank start tab. Go back to empty.
-    const start = this.realTabs();
-    if (Services.prefs.getBoolPref("folio.emptyState", false) && start.length === 1 &&
-        /^about:(home|newtab|blank)$/.test(start[0].linkedBrowser?.currentURI?.spec || "about:blank")) {
-      start[0].folioPlaceholder = true;
-      start[0].linkedBrowser.loadURI(Services.io.newURI("about:blank"), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+    // Profiles that quit in the old "empty state" (a hidden blank tab): open a real new tab instead.
+    if (Services.prefs.getBoolPref("folio.emptyState", false)) {
+      Services.prefs.clearUserPref("folio.emptyState");
+      for (const t2 of gBrowser.tabs) if (t2.folioPlaceholder) t2.folioPlaceholder = false;
+      if (this.realTabs().length <= 1 && /^about:(home|newtab|blank)$/.test(gBrowser.selectedTab?.linkedBrowser?.currentURI?.spec || "about:blank")) {
+        gBrowser.selectedTab.linkedBrowser.loadURI(Services.io.newURI(Services.prefs.getStringPref("browser.newtab.url", "about:folio-newtab")), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      }
     }
     // The welcome tour's Brave Search choice: the policy's icon never reaches the search service, so the
     // address bar showed a generic magnifier. Give the engine the icon we ship, once it has none.
@@ -1965,20 +2297,23 @@ var FolioSidebar = {
     // Essentials and the empty state, whatever the close came from.
     const origClose = BrowserCommands.closeTabOrWindow;
     BrowserCommands.closeTabOrWindow = function (event) {
-      if (FolioSidebar.realTabs().length <= 1) {
-        const t = gBrowser.selectedTab;
-        if (t && !t.folioPlaceholder) FolioSidebar.closeTabSafely(t);
-        return;
-      }
+      const t = gBrowser.selectedTab;
+      if (t && FolioSidebar.liveTabs(FolioSidebar.tabSpace(t)).length <= 1) { FolioSidebar.closeTabSafely(t); return; }
       return origClose.call(this, event);
     };
     const origRemove = gBrowser.removeTab;
+    this._origRemoveTab = origRemove;
     gBrowser.removeTab = function (tab, opts) {
-      if (tab && !tab.folioPlaceholder && !tab.closing && FolioSidebar.realTabs().length <= 1) {
+      if (tab && !tab.closing && FolioSidebar.liveTabs(FolioSidebar.tabSpace(tab)).length <= 1 && !window.closed) {
         return FolioSidebar.closeTabSafely(tab);
       }
       return origRemove.call(this, tab, opts);
     };
+    for (const ev of ["TabOpen", "TabClose", "TabSelect", "TabAttrModified", "TabMove"]) {
+      gBrowser.tabContainer.addEventListener(ev, () => setTimeout(() => FolioSidebar.markLastTab(), 0));
+    }
+    watchPref("folio.space.current", () => setTimeout(() => FolioSidebar.markLastTab(), 50));
+    setTimeout(() => FolioSidebar.markLastTab(), 500);
     this.syncEmpty();
     this.renderTabs();
   },
@@ -2021,6 +2356,49 @@ FolioSidebar._viewMotion = function (node, frames, ms, easing) {
   return node.animate(frames, { duration: ms, easing, fill: "backwards" });
 };
 
+// The sidebar can show the History/Downloads lists only when it is on screen at full width (not hidden, not the
+// collapsed compact strip).
+FolioSidebar.sidebarShowsViews = function () {
+  if (document.documentElement.hasAttribute("folio-sidebar-hidden")) return false;
+  const sb = document.getElementById("folio-sidebar");
+  const r = sb?.getBoundingClientRect();
+  return !!r && r.width >= 150 && sb.checkVisibility?.() !== false;
+};
+
+// Folio's own Downloads view (list, speed graph, Pause/Resume, Show in folder) in a popup under `button`, for when the
+// sidebar is hidden or collapsed (2026-12-02, Sammy: "folio should use its own download but as a popup").
+FolioSidebar.downloadsPopup = function (button) {
+  let panel = document.getElementById("folio-downloads-popup");
+  if (panel?.state === "open" || panel?.state === "showing") { panel.hidePopup(); return; }
+  if (!panel) {
+    panel = document.createXULElement("panel");
+    panel.id = "folio-downloads-popup";
+    panel.setAttribute("type", "arrow"); // like Folio's other popups (icon picker): a real popup surface
+    panel.setAttribute("noautofocus", "true");
+    const body = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    body.id = "folio-downloads-popup-view";
+    panel.append(body);
+    document.getElementById("mainPopupSet").append(panel);
+    panel.addEventListener("popuphidden", (e) => {
+      if (e.target !== panel) return;
+      if (this._dlPopupOpen) { this._dlPopupOpen = false; clearInterval(this.timer); this.timer = null; this.current = null; }
+      document.getElementById("folio-side-downloads")?.removeAttribute("open");
+      body.replaceChildren();
+    });
+  }
+  if (this.current) this.closeView();
+  this.current = "downloads";
+  this._dlPopupOpen = true;
+  const body = panel.firstElementChild;
+  body.replaceChildren(this.el("div", { class: "folio-view-empty" }, "Loading…"));
+  this.buildDownloads(body).catch(err => {
+    console.error("Folio downloads:", err);
+    body.replaceChildren(this.el("div", { class: "folio-view-empty" }, "Could not load downloads."));
+  });
+  button?.setAttribute("open", "true");
+  panel.openPopup(button, { position: "bottomright topright", y: 6 });
+};
+
 FolioSidebar.toggleView = function (kind) {
   if (this.current === kind) { this.closeView(true); return; }
   this.closeView();
@@ -2042,6 +2420,7 @@ FolioSidebar.toggleView = function (kind) {
 };
 
 FolioSidebar.closeView = function (animate = false) {
+  if (this._dlPopupOpen) { document.getElementById("folio-downloads-popup")?.hidePopup(); return; }
   clearInterval(this.timer);
   this.timer = null;
   const view = document.getElementById("folio-sidebar-view");
@@ -2183,6 +2562,31 @@ FolioSidebar.buildHistory = async function (view) {
   renderList("");
 };
 
+// Pause / Resume / Retry / Cancel for one download (Sammy, 2026-11-28: "I can't pause or stop or resume downloads").
+// Firefox's Download API: cancel() stops but keeps the partial file when the server allows resuming (= pause);
+// start() resumes or retries; finalize(true) stops AND deletes the partial file (= cancel), then it leaves the list.
+FolioSidebar.dlControls = function (d, list, redraw) {
+  if (d.succeeded) return [];
+  const ns = "http://www.w3.org/2000/svg";
+  const icon = (path) => { const v = document.createElementNS(ns, "svg"); v.setAttribute("viewBox", "0 0 16 16"); v.setAttribute("width", "12"); v.setAttribute("height", "12");
+    const p = document.createElementNS(ns, "path"); p.setAttribute("d", path); p.setAttribute("fill", "currentColor"); v.append(p); return v; };
+  const btn = (title, path, run, extra = "") => this.el("button", { class: "folio-dl-icon" + extra, title, onclick: async (e) => {
+    e.stopPropagation();
+    try { await run(); } catch (err) { console.warn("Folio downloads:", err); }
+    redraw();
+  } }, icon(path));
+  const PAUSE = "M4 3h3v10H4zM9 3h3v10H9z", PLAY = "M5 3l8 5-8 5z", X = "M4.2 3 8 6.8 11.8 3 13 4.2 9.2 8 13 11.8 11.8 13 8 9.2 4.2 13 3 11.8 6.8 8 3 4.2z";
+  const out = [];
+  if (!d.stopped) {
+    d.tryToKeepPartialData = true; // keep the part already downloaded so Resume continues instead of starting over
+    out.push(btn("Pause", PAUSE, () => d.cancel()));
+  } else {
+    out.push(btn(d.hasPartialData ? "Resume" : d.error ? "Retry" : "Resume (starts over)", PLAY, () => d.start()));
+  }
+  out.push(btn("Cancel and delete", X, async () => { await d.finalize(true); await list.remove(d); }, " folio-dl-danger"));
+  return out;
+};
+
 // ---- Downloads: list + details with a live speed graph for the selected download ----
 FolioSidebar.buildDownloads = async function (view) {
   const { Downloads } = ChromeUtils.importESModule("resource://gre/modules/Downloads.sys.mjs");
@@ -2199,13 +2603,25 @@ FolioSidebar.buildDownloads = async function (view) {
 
   const nameOf = (d) => d.target.path ? d.target.path.split(/[\\/]/).pop() : (d.source.url || "download");
 
-  const renderDetail = (d) => {
-    detail.replaceChildren();
-    if (!d) { detail.append(this.el("div", { class: "folio-view-empty" }, "Select a download to see its details.")); return; }
+  // Built once per selected download; the 0.5 s tick only swaps the graph and the changing text (no flicker).
+  let shownDetail = null, live = null;
+  const renderDetail = (d, force = false) => {
     const sp = speeds.get(d) || [];
     const current = sp.length ? sp[sp.length - 1] : 0;
-    const total = d.totalBytes || 0, got = d.currentBytes || 0;
-    const state = d.succeeded ? "Completed" : d.canceled ? "Cancelled" : d.error ? "Failed" : d.stopped ? "Stopped" : "Downloading";
+    const total = d?.totalBytes || 0, got = d?.currentBytes || 0;
+    // A cancelled download leaves the list (the X), so a canceled one still here was paused.
+    const state = !d ? "" : d.succeeded ? "Completed" : d.error ? "Failed" : d.stopped ? "Paused" : "Downloading";
+    const stateText = state + (total ? " · " + Math.floor((100 * got) / total) + "%" : "");
+    if (d && d === shownDetail && live && !force) {
+      if (live.state.textContent !== stateText) live.state.textContent = stateText;
+      live.rate.textContent = this.formatRate(current);
+      live.size.textContent = this.formatSize(got) + (total ? " of " + this.formatSize(total) : "");
+      const chart = this.speedChart(sp); live.chart.replaceWith(chart); live.chart = chart;
+      return;
+    }
+    shownDetail = d; live = null;
+    detail.replaceChildren();
+    if (!d) { detail.append(this.el("div", { class: "folio-view-empty" }, "Select a download to see its details.")); return; }
     const fmt = (dt) => dt ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(dt) : "—";
     detail.append(
       this.el("div", { class: "folio-dl-name" }, nameOf(d)),
@@ -2213,35 +2629,55 @@ FolioSidebar.buildDownloads = async function (view) {
       this.el("div", { class: "folio-dl-meta" },
         this.el("span", {}, "Path"), this.el("span", {}, d.target.path || "—"),
         this.el("span", {}, "Started"), this.el("span", {}, fmt(d.startTime)),
-        this.el("span", {}, "State"), this.el("span", {}, state + (total ? " · " + Math.floor((100 * got) / total) + "%" : ""))),
-      this.speedChart(sp),
+        this.el("span", {}, "State"), (live = { state: this.el("span", {}, stateText) }).state),
+      (live.chart = this.speedChart(sp)),
       this.el("div", { class: "folio-dl-speed" },
-        this.el("span", { class: "folio-dl-speed-now" }, this.formatRate(current)),
-        this.el("span", { class: "folio-dl-size" }, this.formatSize(got) + (total ? " of " + this.formatSize(total) : ""))),
+        (live.rate = this.el("span", { class: "folio-dl-speed-now" }, this.formatRate(current))),
+        (live.size = this.el("span", { class: "folio-dl-size" }, this.formatSize(got) + (total ? " of " + this.formatSize(total) : "")))),
       this.el("div", { class: "folio-dl-actions" },
         this.el("button", { class: "folio-dl-btn", onclick: () => d.showContainingDirectory?.() }, "Show in folder")));
   };
 
+  // Rows are kept per download and updated in place (2026-11-28: rebuilding the whole list every 0.5 s made the
+  // Pause / Resume / X buttons flicker and could swallow a click). Buttons are rebuilt only when the state changes.
+  const rows = new Map(); // download -> { row, title, fill, sub, ctlKey }
+  const redrawAll = async () => { renderList((await dl.getAll()).filter(x => x.startTime).sort((x, y) => y.startTime - x.startTime)); if (selected) renderDetail(selected); };
   const renderList = (all) => {
-    listBox.replaceChildren();
-    const shown = all.filter(d => !query || nameOf(d).toLowerCase().includes(query));
-    for (const d of shown.slice(0, 200)) {
+    const shown = all.filter(d => !query || nameOf(d).toLowerCase().includes(query)).slice(0, 200);
+    for (const [d, r] of rows) if (!shown.includes(d)) { r.row.remove(); rows.delete(d); }
+    listBox.querySelector(":scope > .folio-view-empty")?.remove();
+    shown.forEach((d, i) => {
       const total = d.totalBytes || 0, got = d.currentBytes || 0;
       const pct = d.succeeded ? 100 : total ? Math.min(100, (100 * got) / total) : 0;
       const status = d.succeeded ? this.formatSize(total)
-        : d.canceled ? "cancelled" : d.error ? "failed"
-        : d.stopped ? this.formatSize(got) + " of " + this.formatSize(total) + " - stopped"
+        : d.error ? "failed"
+        : d.stopped ? this.formatSize(got) + (total ? " of " + this.formatSize(total) : "") + " - paused"
         : this.formatSize(got) + (total ? " of " + this.formatSize(total) : "") + " - " + this.formatRate(speeds.get(d)?.at(-1) || 0);
-      const row = this.el("button", {
-        class: "folio-dl-row" + (d === selected ? " selected" : ""),
-        onclick: () => { selected = d; renderDetail(d); renderList(all); },
-      },
-        this.el("span", { class: "folio-view-row-title" }, nameOf(d)),
-        this.el("span", { class: "folio-dl-bar" }, this.el("span", { class: "folio-dl-bar-fill", style: `width:${pct}%` })),
-        this.el("span", { class: "folio-view-row-sub" }, status));
-      listBox.append(row);
-    }
-    if (!listBox.childElementCount) listBox.append(this.el("div", { class: "folio-view-empty" }, "No downloads yet."));
+      let r = rows.get(d);
+      if (!r) {
+        const title = this.el("span", { class: "folio-view-row-title" });
+        const fill = this.el("span", { class: "folio-dl-bar-fill" });
+        const sub = this.el("span", { class: "folio-view-row-sub" });
+        const head = this.el("span", { class: "folio-dl-row-head" }, title);
+        const row = this.el("div", { class: "folio-dl-row", role: "button", tabindex: "0",
+          onclick: () => { selected = d; renderDetail(d, true); renderList(all); } },
+          head, this.el("span", { class: "folio-dl-bar" }, fill), sub);
+        r = { row, head, title, fill, sub, ctlKey: null };
+        rows.set(d, r);
+      }
+      if (r.title.textContent !== nameOf(d)) r.title.textContent = nameOf(d);
+      const w = pct + "%"; if (r.fill.style.width !== w) r.fill.style.width = w;
+      if (r.sub.textContent !== status) r.sub.textContent = status;
+      r.row.classList.toggle("selected", d === selected);
+      const key = [d.succeeded, d.stopped, d.hasPartialData, !!d.error].join("|");
+      if (key !== r.ctlKey) {
+        r.ctlKey = key;
+        for (const b of [...r.head.querySelectorAll(".folio-dl-icon")]) b.remove();
+        r.head.append(...this.dlControls(d, dl, redrawAll));
+      }
+      if (listBox.children[i] !== r.row) listBox.insertBefore(r.row, listBox.children[i] || null);
+    });
+    if (!shown.length) listBox.append(this.el("div", { class: "folio-view-empty" }, "No downloads yet."));
   };
 
   const tick = async () => {
@@ -2300,4 +2736,350 @@ FolioSidebar.speedChart = function (sp) {
 };
 
 
+/* Folio split view controls (2026-11-27, Sammy: "real controls to split, unsplit, toggle other split modes, all as key
+   shortcuts and menu when right clicking the tab", plus drag and drop: drag a tab from the sidebar onto the page and
+   drop it left / right / above / below the page, move a pane by its grip, or drag it back to the sidebar).
+   Built on Firefox's own split view (gBrowser.addTabSplitView): Folio only decides which tabs, in which order, in which
+   layout (folio.split.layout: columns | rows | grid). Up to 4 tabs. */
+var FolioSplit = {
+  MAX: 4,
+  NAMES: { columns: "Side by side", rows: "Stacked", grid: "Grid" },
+  get layout() { return Services.prefs.getStringPref("folio.split.layout", "columns"); },
+  set layout(v) { Services.prefs.setStringPref("folio.split.layout", v); },
+  panesOf(tab) { return tab?.splitview ? [...tab.splitview.tabs] : []; },
+  current() { return this.panesOf(gBrowser.selectedTab); },
+  // Layouts that make sense for n panes (a 2-pane grid is just "side by side").
+  layoutsFor(n) { return n >= 3 ? ["columns", "rows", "grid"] : ["columns", "rows"]; },
+
+  // Show `list` (2-4 tabs) as one split, in this order, with `layout`. The split stays where its first tab was in the
+  // tab list (Firefox would otherwise move it to the end of the list).
+  arrange(list, layout = this.layout, focus = null) {
+    list = [...new Set(list)].filter(t => t && !t.pinned && !t.closing && t.isConnected).slice(0, this.MAX);
+    if (list.length < 2) return;
+    if (!this.layoutsFor(list.length).includes(layout)) layout = layout === "grid" ? "columns" : layout;
+    focus = list.includes(focus) ? focus : list.includes(gBrowser.selectedTab) ? gBrowser.selectedTab : list[0];
+    this.layout = layout;
+    const sv = list[0].splitview;
+    if (sv && list.every(t => t.splitview === sv) && sv.tabs.length === list.length) {
+      const cur = [...sv.tabs];
+      if (cur.every((t, i) => t === list[i])) { gBrowser.selectedTab = focus; this.refresh(); return; }
+      if (list.length === 2) { sv.reverseTabs("folio"); gBrowser.selectedTab = focus; this.refresh(); return; }
+    }
+    // Where the split goes in the tab list: at the first of its tabs.
+    const first = [...gBrowser.tabs].find(t => list.includes(t));
+    // A new order or new members = undo the split(s) these tabs are in, then split again in order (Firefox keeps its
+    // own copy of a split's order, so it can't be reordered in place beyond swapping two tabs).
+    for (const v of new Set(list.map(t => t.splitview).filter(Boolean))) v.unsplitTabs("menu_separate");
+    let tries = 0;
+    const go = () => {
+      if (list.some(t => t.splitview) && tries++ < 40) { setTimeout(go, 25); return; }
+      try {
+        const anchor = first && first.isConnected ? first : null;
+        gBrowser.addTabSplitView(list, { trigger: "folio", insertBefore: anchor });
+        gBrowser.selectedTab = focus;
+      } catch (e) { console.warn("Folio split:", e); }
+      this.refresh();
+    };
+    go();
+  },
+
+  // Split `tab` with the current tab (or add it to the current split), on the given side of the current page.
+  splitWith(tab, side = "right") {
+    const cur = gBrowser.selectedTab;
+    if (!tab || tab === cur) return;
+    const panes = this.current().filter(t => t !== tab);
+    const base = panes.length ? panes : [cur];
+    if (base.length >= this.MAX) { window.FolioToast?.show("Split view holds up to 4 tabs"); return; }
+    this.place(tab, base, cur, side);
+  },
+  // Put `tab` next to `target` (one of `base`), on `side`.
+  place(tab, base, target, side) {
+    const i = Math.max(0, base.indexOf(target));
+    const list = base.filter(t => t !== tab);
+    const at = list.indexOf(target);
+    list.splice((side === "left" || side === "top") ? at : at + 1, 0, tab);
+    const across = side === "left" || side === "right";
+    let layout;
+    if (list.length === 2) layout = across ? "columns" : "rows";
+    else layout = (this.layout === "columns" && across) ? "columns" : (this.layout === "rows" && !across) ? "rows" : "grid";
+    void i;
+    this.arrange(list, layout, tab);
+  },
+  // Take one tab out of its split (the others stay split if 2+ remain).
+  takeOut(tab) {
+    const panes = this.panesOf(tab);
+    if (!panes.length) return;
+    if (panes.length <= 2) { tab.splitview.unsplitTabs("menu_separate"); setTimeout(() => this.refresh(), 50); return; }
+    const rest = panes.filter(t => t !== tab);
+    const keep = rest.includes(gBrowser.selectedTab) ? gBrowser.selectedTab : rest[0];
+    this.arrange(rest, this.layout, keep);
+  },
+  unsplit(tab = gBrowser.selectedTab) {
+    tab?.splitview?.unsplitTabs("menu_separate");
+    setTimeout(() => this.refresh(), 50);
+  },
+  cycleLayout() {
+    const panes = this.current();
+    if (panes.length < 2) return;
+    const ls = this.layoutsFor(panes.length);
+    const next = ls[(ls.indexOf(this.layout) + 1) % ls.length];
+    this.layout = next;
+    window.FolioToast?.show(this.NAMES[next]);
+  },
+  rotate() {
+    const panes = this.current();
+    if (panes.length < 2) return;
+    this.arrange([...panes.slice(1), panes[0]], this.layout, gBrowser.selectedTab);
+  },
+  focusNext(dir = 1) {
+    const panes = this.current();
+    if (panes.length < 2) return;
+    const i = panes.indexOf(gBrowser.selectedTab);
+    gBrowser.selectedTab = panes[(i + dir + panes.length) % panes.length];
+  },
+
+  // Tab right-click menu items (FolioSidebar.openTabMenu).
+  menuItems(tab) {
+    const items = [];
+    const panes = this.panesOf(tab);
+    const cur = this.current();
+    if (panes.length) {
+      for (const l of this.layoutsFor(panes.length)) if (l !== this.layout) items.push([`Split layout: ${this.NAMES[l]}`, () => { gBrowser.selectedTab = tab; this.layout = l; }]);
+      items.push([panes.length === 2 ? "Swap split tabs" : "Rotate split tabs", () => { gBrowser.selectedTab = tab; this.rotate(); }]);
+      if (panes.length > 2) items.push(["Take out of split view", () => this.takeOut(tab)]);
+      items.push(["Close split view", () => this.unsplit(tab)]);
+    } else if (tab !== gBrowser.selectedTab && !tab.pinned && gBrowser.addTabSplitView) {
+      if (cur.length >= 2 && cur.length < this.MAX) items.push(["Add to split view", () => this.splitWith(tab, "right")]);
+      else if (!cur.length) {
+        items.push(["Split to the right", () => this.splitWith(tab, "right")]);
+        items.push(["Split below", () => this.splitWith(tab, "bottom")]);
+      }
+    }
+    return items;
+  },
+
+  // ---- Drag and drop onto the page ----
+  // Panes you can drop onto: the current split's panes (minus the one being moved), or the current page.
+  targets(dragged) {
+    const panes = this.current();
+    const list = panes.length ? panes.filter(t => t !== dragged) : [gBrowser.selectedTab];
+    if (!panes.length && dragged === gBrowser.selectedTab) return [];
+    return list.map(tab => ({ tab, rect: this.rectOf(tab) })).filter(o => o.rect && o.rect.width > 40);
+  },
+  rectOf(tab) {
+    const panel = document.getElementById(tab.linkedPanel);
+    const box = panel?.querySelector(".browserContainer") || panel;
+    const r = box?.getBoundingClientRect();
+    return r && r.width ? r : null;
+  },
+  contentRect() {
+    return document.getElementById("tabbrowser-tabpanels")?.getBoundingClientRect();
+  },
+  overSidebar(x, y) {
+    const sb = document.getElementById("folio-sidebar");
+    if (!sb || sb.hidden || !sb.getBoundingClientRect().width) return false;
+    const r = sb.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  },
+  layer() {
+    if (this._layer?.isConnected) return this._layer;
+    const NS = "http://www.w3.org/1999/xhtml";
+    const L = document.createElementNS(NS, "div");
+    L.id = "folio-split-layer";
+    const pane = document.createElementNS(NS, "div"); pane.className = "folio-split-target";
+    const zone = document.createElementNS(NS, "div"); zone.className = "folio-split-zone";
+    zone.append(this.arrow());
+    const ghost = document.createElementNS(NS, "div"); ghost.className = "folio-split-ghost";
+    L.append(pane, zone, ghost);
+    document.documentElement.append(L);
+    this._layer = L;
+    return L;
+  },
+  arrow() {
+    const NS = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", "30"); s.setAttribute("height", "30");
+    s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "2.2");
+    s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", "M5 12h14M13 6l6 6-6 6"); // points right; rotated per side
+    s.append(p);
+    return s;
+  },
+  setGhost(tab, x, y, label = null) {
+    const g = this.layer().querySelector(".folio-split-ghost");
+    if (g._tab !== tab || g._label !== label) {
+      g.textContent = "";
+      const img = document.createElementNS("http://www.w3.org/1999/xhtml", "img");
+      img.src = tab.getAttribute("image") || "chrome://global/skin/icons/defaultFavicon.svg";
+      const span = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      span.textContent = label || tab.label;
+      g.append(img, span);
+      g._tab = tab; g._label = label;
+    }
+    g.style.transform = `translate(${x + 14}px, ${y + 10}px)`;
+    g.classList.add("on");
+  },
+  // Pointer at (x, y) while dragging `tab`: show where it would land. Returns true when over a drop zone.
+  hover(tab, x, y) {
+    const L = this.layer();
+    const pane = L.querySelector(".folio-split-target"), zone = L.querySelector(".folio-split-zone");
+    const hit = this.targets(tab).find(o => x >= o.rect.left && x <= o.rect.right && y >= o.rect.top && y <= o.rect.bottom);
+    const panes = this.current();
+    const full = panes.length >= this.MAX && !panes.includes(tab);
+    if (!hit || full) {
+      this._drop = null;
+      pane.classList.remove("on"); zone.classList.remove("on");
+      this.setGhost(tab, x, y, full && hit ? "Split view holds up to 4 tabs" : null);
+      return false;
+    }
+    const r = hit.rect;
+    const fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+    const d = { left: fx, right: 1 - fx, top: fy, bottom: 1 - fy };
+    const side = Object.keys(d).reduce((a, b) => d[b] < d[a] ? b : a);
+    const half = { left: [r.left, r.top, r.width / 2, r.height], right: [r.left + r.width / 2, r.top, r.width / 2, r.height],
+      top: [r.left, r.top, r.width, r.height / 2], bottom: [r.left, r.top + r.height / 2, r.width, r.height / 2] }[side];
+    const put = (el, [X, Y, W, H], pad) => {
+      el.style.left = X + pad + "px"; el.style.top = Y + pad + "px";
+      el.style.width = Math.max(0, W - pad * 2) + "px"; el.style.height = Math.max(0, H - pad * 2) + "px";
+    };
+    put(pane, [r.left, r.top, r.width, r.height], 0);
+    put(zone, half, 6);
+    zone.setAttribute("side", side);
+    pane.classList.add("on"); zone.classList.add("on");
+    this.setGhost(tab, x, y);
+    this._drop = { tab, target: hit.tab, side };
+    return true;
+  },
+  clear() {
+    const L = this._layer;
+    if (L) for (const el of L.children) el.classList.remove("on");
+    document.getElementById("folio-sidebar")?.removeAttribute("folio-split-out");
+    this._drop = null;
+  },
+  // Drop: the dragged tab goes where the zone showed. Returns true when it did something.
+  drop() {
+    const d = this._drop;
+    this.clear();
+    if (!d) return false;
+    const panes = this.current();
+    const base = panes.length ? panes.filter(t => t !== d.tab) : [gBrowser.selectedTab];
+    if (base.length >= this.MAX) { window.FolioToast?.show("Split view holds up to 4 tabs"); return true; }
+    // Dragged out of another split: leave that one first (arrange takes care of it).
+    this.place(d.tab, base, d.target, d.side);
+    return true;
+  },
+
+  // ---- Grips: one per pane, at its top edge, to move it or drag it back to the sidebar ----
+  refresh() {
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => {
+      this._raf = 0;
+      const panes = this.current();
+      const L = this.layer();
+      const old = [...L.querySelectorAll(".folio-split-grip")];
+      const show = panes.length >= 2 && !document.fullscreenElement && !document.documentElement.hasAttribute("inDOMFullscreen");
+      if (!show) { old.forEach(g => g.remove()); return; }
+      const byTab = new Map(old.map(g => [g._tab, g]));
+      for (const tab of panes) {
+        let g = byTab.get(tab);
+        if (!g) g = this.makeGrip(tab);
+        byTab.delete(tab);
+        const r = this.rectOf(tab);
+        if (!r) { g.style.display = "none"; continue; }
+        g.style.display = "";
+        g.style.left = (r.left + r.width / 2) + "px";
+        g.style.top = (r.top + 1) + "px";
+        g.toggleAttribute("selected", tab === gBrowser.selectedTab);
+      }
+      for (const g of byTab.values()) g.remove();
+    });
+  },
+  makeGrip(tab) {
+    const g = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    g.className = "folio-split-grip";
+    g._tab = tab;
+    g.title = "Drag to move this tab. Drop it on the sidebar to take it out of the split.";
+    g.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { g.setPointerCapture(e.pointerId); } catch (err) {}
+      const start = { x: e.clientX, y: e.clientY };
+      let dragging = false;
+      const sb = document.getElementById("folio-sidebar");
+      const move = (ev) => {
+        if (!dragging) {
+          if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+          dragging = true;
+          g.classList.add("dragging");
+        }
+        if (this.overSidebar(ev.clientX, ev.clientY)) {
+          this._drop = { out: tab };
+          const L = this.layer();
+          L.querySelector(".folio-split-target").classList.remove("on");
+          L.querySelector(".folio-split-zone").classList.remove("on");
+          sb?.setAttribute("folio-split-out", "true");
+          this.setGhost(tab, ev.clientX, ev.clientY, "Take out of split view");
+          return;
+        }
+        sb?.removeAttribute("folio-split-out");
+        this.hover(tab, ev.clientX, ev.clientY);
+      };
+      const up = () => {
+        g.removeEventListener("pointermove", move);
+        g.removeEventListener("pointerup", up);
+        g.removeEventListener("pointercancel", up);
+        g.classList.remove("dragging");
+        if (!dragging) { this.clear(); gBrowser.selectedTab = tab; return; }
+        const d = this._drop;
+        if (d?.out) { this.clear(); this.takeOut(d.out); return; }
+        this.drop();
+      };
+      g.addEventListener("pointermove", move);
+      g.addEventListener("pointerup", up);
+      g.addEventListener("pointercancel", up);
+    });
+    this.layer().append(g);
+    return g;
+  },
+
+  init() {
+    // Like FolioSidebar.init: wait for the tab browser. (Throwing here stopped every Folio script loaded after this
+    // file, 2026-11-27: global-scripts.js loads them in a chain.)
+    if (typeof gBrowser == "undefined" || !gBrowser?.tabContainer) { setTimeout(() => this.init(), 100); return; }
+    const mk = (id, fn) => {
+      if (document.getElementById(id)) return;
+      const c = document.createXULElement("command");
+      c.id = id;
+      c.addEventListener("command", fn);
+      (document.getElementById("mainCommandSet") || document.documentElement).append(c);
+    };
+    mk("Folio:SplitLayout", () => this.cycleLayout());
+    mk("Folio:SplitRotate", () => this.rotate());
+    mk("Folio:SplitFocusNext", () => this.focusNext(1));
+    mk("Folio:SplitClose", () => this.unsplit());
+    const r = () => this.refresh();
+    for (const ev of ["TabSelect", "TabSplitViewActivate", "SplitViewCreated", "TabClose", "TabMove"]) gBrowser.tabContainer.addEventListener(ev, r);
+    window.addEventListener("resize", r);
+    window.addEventListener("fullscreen", r);
+    const ro = new ResizeObserver(r);
+    const tp = document.getElementById("tabbrowser-tabpanels");
+    if (tp) ro.observe(tp);
+    const sb = document.getElementById("folio-sidebar");
+    if (sb) ro.observe(sb);
+    Services.prefs.addObserver("folio.split.layout", r);
+    // The panes change size when the layout changes (and while the sidebar animates): follow for a moment.
+    const follow = () => { let n = 0; const step = () => { this.refresh(); if (++n < 24) setTimeout(step, 16); }; step(); };
+    Services.prefs.addObserver("folio.split.layout", follow);
+    window.addEventListener("unload", () => {
+      Services.prefs.removeObserver("folio.split.layout", r);
+      Services.prefs.removeObserver("folio.split.layout", follow);
+      ro.disconnect();
+    }, { once: true });
+    this.refresh();
+  },
+};
+
+
 FolioSidebar.init();
+try { FolioSplit.init(); } catch (e) { console.error("FolioSplit:", e); }

@@ -1,0 +1,46 @@
+--- a/toolkit/components/content-classifier/etp_engine/src/cosmetic_filter_cache.rs
++++ b/toolkit/components/content-classifier/etp_engine/src/cosmetic_filter_cache.rs
+@@ -239,7 +239,10 @@
+ 
+         let mut specific_hide_selectors = HashSet::new();
+         let mut procedural_actions = HashSet::new();
+-        let mut script_injections = HashMap::<&str, PermissionMask>::new();
++        // Folio 2026-12-04: a Vec keeps filter-list order. The HashMap gave a new random scriptlet order on every page load,
++        // so the per-process compiled-script cache never hit and order-dependent scriptlets behaved differently per load.
++        let mut script_injections: Vec<(&str, PermissionMask)> = Vec::new();
++        let mut script_index = HashMap::<&str, usize>::new();
+         let mut exceptions = HashSet::new();
+ 
+         let mut except_all_scripts = false;
+@@ -277,10 +280,13 @@
+             if let Some(script_iterator) = hostname_inject_script_view.get(**hash) {
+                 for encoded_script in script_iterator {
+                     let (permission, script) = decode_script_with_permission(encoded_script);
+-                    script_injections
+-                        .entry(script)
+-                        .and_modify(|entry| *entry |= permission)
+-                        .or_insert(permission);
++                    match script_index.get(script) {
++                        Some(&i) => script_injections[i].1 |= permission,
++                        None => {
++                            script_index.insert(script, script_injections.len());
++                            script_injections.push((script, permission));
++                        }
++                    }
+                 }
+             }
+ 
+@@ -319,11 +325,12 @@
+                         if script.is_empty() {
+                             except_all_scripts = true;
+                             script_injections.clear();
++                            script_index.clear();
+                         }
+                         if except_all_scripts {
+                             continue;
+                         }
+-                        script_injections.remove(script);
++                        script_injections.retain(|(s, _)| *s != script);
+                     }
+                 }
+             }

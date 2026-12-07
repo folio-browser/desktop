@@ -1,0 +1,15 @@
+--- a/remote/components/Marionette.sys.mjs
++++ b/remote/components/Marionette.sys.mjs
+@@ -163,6 +163,12 @@
+         Services.obs.removeObserver(this, topic);
+ 
+         this.enabled = subject.handleFlag("marionette", false);
++        // Folio (2026-11-27): Settings > Privacy and security > "Let Claude control Folio" turns this on at the next
++        // start, with no command-line flags (same on Linux and Windows). Off by default; the striped robot address bar
++        // shows while it is on. RemoteAgent.sys.mjs reads the same pref for WebDriver BiDi.
++        if (!this.enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++          this.enabled = true;
++        }
+ 
+         if (this.enabled) {
+           // Add annotation to crash report to indicate whether

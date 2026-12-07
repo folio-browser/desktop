@@ -1,0 +1,14 @@
+--- a/remote/components/RemoteAgent.sys.mjs
++++ b/remote/components/RemoteAgent.sys.mjs
+@@ -212,6 +212,11 @@
+       enabled = cmdLine.handleFlag("remote-debugging-port", false);
+     }
+ 
++    // Folio: "Let Claude control Folio" (folio.ai.control) starts WebDriver BiDi on its default port too (see Marionette).
++    if (!enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++      enabled = true;
++    }
++
+     return enabled;
+   }
+ 

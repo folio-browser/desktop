@@ -1,6 +1,6 @@
 --- a/browser/app/distribution/moz.build
 +++ b/browser/app/distribution/moz.build
-@@ -8,3 +8,13 @@
+@@ -8,3 +8,11 @@
      FINAL_TARGET_FILES.distribution += [
          "distribution.ini",
      ]
@@ -10,7 +10,5 @@
 +]
 +
 +
-+# Folio: uBlock Origin comes with the browser (installed on first run; a user who removes it is not given it back).
-+FINAL_TARGET_FILES.distribution.extensions += [
-+    "extensions/uBlock0@raymondhill.net.xpi",
-+]
++# Folio: no add-ons are bundled. Proton VPN removed 2026-12-02 (Sammy: annoying, opened on every start);
++# uBlock Origin replaced by FolioBlocker.sys.mjs on 2026-11-27.

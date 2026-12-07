@@ -139,7 +139,7 @@ const RESTORE = [
 const RESTORE_NOTE = {
   BOOKMARKS: "Your saved sites.",
   HISTORY: "Pages you visited, so the address bar knows you.",
-  PASSWORDS: "Your logins. They stay on this computer, nowhere else.",
+  PASSWORDS: "Your logins. They stay on this computer unless you turn on sync.",
   FORMDATA: "Addresses and past searches. Handy, but you might not need it.",
   COOKIES: "Keeps you signed in. Also brings the trackers along, so it starts off.",
   PAYMENT_METHODS: "Saved cards. Off unless you really want them here.",
@@ -149,6 +149,20 @@ function prettyName(key) {
   const names = { "chromium-edge": "Edge", "chromium-360se": "360 Browser", firefox: "Firefox", "firefox-other": "Firefox", zen: "Zen", librewolf: "LibreWolf", arc: "Arc" };
   return names[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 }
+
+// Every browser's real logo, shipped with Folio (Sammy, 2026-11-27: no letter placeholders). These win over Firefox's
+// brandImage where that one is missing, machine-specific (Helium's file:///usr/share path) or wrong ("firefox" = our
+// own branding icon in this build). Sources: Firefox/LibreWolf/Zen = their release builds' default128.png, Helium = its
+// package icon, Arc = Wikimedia Commons "Arc (browser) logo.svg" (matches arc.net/favicon.png) rendered at 128 px.
+const LOGO_DIR = "chrome://browser/content/folio-welcome/";
+const LOGOS = {
+  firefox: LOGO_DIR + "firefox.png",
+  "firefox-other": LOGO_DIR + "firefox.png",
+  helium: LOGO_DIR + "helium.png",
+  zen: LOGO_DIR + "zen.png",
+  librewolf: LOGO_DIR + "librewolf.png",
+  arc: LOGO_DIR + "arc.png",
+};
 
 async function installedSources() {
   const found = [];
@@ -161,7 +175,7 @@ async function installedSources() {
       const profiles = await m.getSourceProfiles();
       const profile = profiles?.[0] ?? null;
       const bits = await m.getMigrateData(profile);
-      found.push({ key, migrator: m, profile, bits, icon: m.constructor.brandImage });
+      found.push({ key, migrator: m, profile, bits, icon: LOGOS[key] || m.constructor.brandImage });
     } catch (e) { /* skip browsers that fail to load */ }
   }
   try { found.push(...(await geckoSources())); } catch (e) { console.error("folio-welcome: gecko sources", e); }
@@ -176,13 +190,21 @@ async function installedSources() {
 // encrypted with that browser's own key: not brought (yet).
 const Sqlite = load("resource://gre/modules/Sqlite.sys.mjs", m => m.Sqlite);
 const PlacesUtils = load("resource://gre/modules/PlacesUtils.sys.mjs", m => m.PlacesUtils);
+// Linux: normal install, then Flatpak (~/.var/app/<app id>/, both the old dot-folder and the newer XDG config layout),
+// then Snap (~/snap/<name>/common/). The first folder holding a real profile (places.sqlite) wins.
 const GECKO = [
-  { key: "firefox-other", name: "Firefox", icon: "file:///usr/share/icons/hicolor/256x256/apps/firefox.png",
-    linux: [".config/mozilla/firefox", ".mozilla/firefox"], win: ["Mozilla/Firefox"], mac: ["Firefox"] },
-  { key: "zen", name: "Zen", icon: "",
-    linux: [".config/zen", ".zen"], win: ["zen"], mac: ["zen"] },
-  { key: "librewolf", name: "LibreWolf", icon: "",
-    linux: [".config/librewolf/librewolf", ".librewolf"], win: ["librewolf"], mac: ["librewolf"] },
+  { key: "firefox-other", name: "Firefox", icon: LOGOS["firefox-other"],
+    linux: [".config/mozilla/firefox", ".mozilla/firefox",
+      ".var/app/org.mozilla.firefox/config/mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox",
+      "snap/firefox/common/.mozilla/firefox"],
+    win: ["Mozilla/Firefox"], mac: ["Firefox"] },
+  { key: "zen", name: "Zen", icon: LOGOS.zen,
+    linux: [".config/zen", ".zen", ".var/app/app.zen_browser.zen/config/zen", ".var/app/app.zen_browser.zen/.zen"],
+    win: ["zen"], mac: ["zen"] },
+  { key: "librewolf", name: "LibreWolf", icon: LOGOS.librewolf,
+    linux: [".config/librewolf/librewolf", ".librewolf",
+      ".var/app/io.gitlab.librewolf-community/config/librewolf/librewolf", ".var/app/io.gitlab.librewolf-community/.librewolf"],
+    win: ["librewolf"], mac: ["librewolf"] },
 ];
 async function geckoProfile(root) {
   const ini = PathUtils.join(root, "profiles.ini");
@@ -289,7 +311,7 @@ async function arcSource() {
   if (!A) return null;
   const path = await A.findFile();
   if (!path) return null;
-  return { key: "arc", name: "Arc", icon: "", custom: {
+  return { key: "arc", name: "Arc", icon: LOGOS.arc, custom: {
     types: [{ type: "ARC", label: "Spaces, folders and pinned tabs", note: "Your Arc sidebar, rebuilt as Folio spaces. Pinned tabs wait asleep until you open them.", on: true }],
     run: () => A.importFrom(path),
   } };
@@ -405,11 +427,11 @@ const SHIELD_LABEL = { private: "Private", some: "Some privacy", tracks: "Tracks
 // Ratings and hover texts, checked against each engine's own privacy pages (2026-11-24). Rank = order in the tour:
 // the private ones first (Brave, our default, on top), then "some privacy", then the ones that track you.
 const ENGINES = {
-  "brave search": { cat: "private", rank: 0, note: "Runs on its own index, so your searches aren't quietly handed to Google or Bing. No profile on you, no ads chasing you around the web. Our pick. It does plug Brave things now and then, nobody's perfect." },
+  "brave search": { cat: "private", rank: 0, note: "Runs on its own index, so your searches aren't passed to Google or Bing. Our pick, though it does plug Brave's own things now and then." },
   "duckduckgo no ai": { cat: "private", rank: 1, note: "DuckDuckGo with every AI bit switched off: no AI answers, no chat, and AI-made images filtered out of results. Just links, the way search worked before everything learned to talk." },
-  "duckduckgo": { cat: "private", rank: 2, note: "Doesn't track you or build a profile, and its AI answers are private too. A lot of the results come from Bing, but Bing never finds out it was you asking." },
+  "duckduckgo": { cat: "private", rank: 2, note: "Says it doesn't track you or build a profile. Its AI answers are private too. A lot of the results come from Bing, but Bing never finds out it was you asking." },
   "mojeek": { cat: "private", rank: 3, note: "A small UK engine with its own index, built from scratch, and it hasn't tracked anyone since 2006. Results can be a little quirky, but every one of them is its own, not Google's or Bing's." },
-  "kagi": { cat: "private", rank: 4, note: "No ads, no tracking, and results good enough that people happily pay for them. That's the catch: it's a subscription, so you'll need an account before your first search." },
+  "kagi": { cat: "private", rank: 4, note: "Ad-free and built not to track searches, with results good enough that people happily pay for them. That's the catch: it's a subscription, so you'll need an account before your first search." },
   "startpage": { cat: "private", rank: 5, note: "Google's results without Google knowing who asked: Startpage fetches them for you. Worth knowing: an ad-tech company has owned most of it since 2019. So far it has kept its word." },
   "ecosia": { cat: "some", rank: 40, note: "Spends its ad money planting trees, millions of them so far. It's building its own European index with Qwant, but many results still come from Google and Bing, so your searches travel a bit." },
   "qwant": { cat: "some", rank: 41, note: "French, privacy-minded, and building its own European index with Ecosia. Good intentions, but for now a lot of its results still come from Microsoft." },
@@ -640,7 +662,7 @@ const MOZ_ITEMS = [
   },
   {
     name: "Security blocklists",
-    what: "Stops fake websites and known malware from getting in. Folio only downloads the list, nothing about you is sent.",
+    what: "Blocks add-ons Mozilla found to be harmful, and checks that a website's security certificate hasn't been revoked. Folio only downloads the lists, and doesn't send anything about you with them.",
     keep: true,
     prefs: ["extensions.blocklist.enabled", "security.remote_settings.intermediates.enabled", "security.remote_settings.crlite_filters.enabled"],
   },

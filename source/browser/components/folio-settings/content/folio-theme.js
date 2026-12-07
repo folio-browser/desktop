@@ -103,6 +103,16 @@ const FolioTheme = {
         };
         const contrast = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
         for (let i = 0; i < 20 && contrast(accent, side) < 4.5; i++) accent = accent.map(v => Math.round(v + (255 - v) * 0.1));
+        // Your own colors (Settings > Look and Feel > Wallpaper theme, 2026-11-27): they replace the picture's, and the
+        // glass below is worked out from them, so the sidebar still reads. The picture's own colors are kept for "Reset".
+        const autoAccent = accent.slice(), autoSide = side.slice();
+        const fromHex = (h) => (/^#[0-9a-f]{6}$/i.test(h || "") ? [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) : null);
+        const ov = this._override || {};
+        if (fromHex(ov.sidebarBg)) {
+          side.splice(0, 3, ...fromHex(ov.sidebarBg));
+          if (!fromHex(ov.accent)) for (let i = 0; i < 20 && contrast(accent, side) < 4.5; i++) accent = accent.map(v => Math.round(v + (255 - v) * 0.1));
+        }
+        if (fromHex(ov.accent)) accent = fromHex(ov.accent);
         // The sidebar is glass over the blurred wallpaper, so what its text really sits on is the wallpaper, not the dark
         // sidebar color. Look at the bright pixels of the left strip in 6 height bands and tint each band just enough
         // (never below the old 14%) for the text to reach 6:1 and the accent 3:1. Dark parts keep the clear glass look.
@@ -139,6 +149,8 @@ const FolioTheme = {
           accent: hex(accent),
           accentSoft: rgba(accent, 0.24),
           sidebarBg: hex(side),
+          autoAccent: hex(autoAccent),
+          autoSidebarBg: hex(autoSide),
           text: "#f2f0f6",
           muted: "rgba(242,240,246,0.6)",
           surface: "rgba(255,255,255,0.07)",
@@ -246,7 +258,7 @@ const FolioTheme = {
   watchDesktop() {
     if (this._desktopWatch) return;
     const check = async () => {
-      if (!Services.prefs.getBoolPref("folio.seethrough", false)) return;
+      if (!Services.prefs.getBoolPref("folio.seethrough.active", false)) return;
       const path = await this.desktopWallpaperPath();
       let stat = null;
       try { stat = path && await IOUtils.stat(path); } catch (e) {}
@@ -255,7 +267,7 @@ const FolioTheme = {
     };
     this._desktopWatch = setInterval(() => { if (document.hasFocus()) check(); }, 15000);
     window.addEventListener("focus", check);
-    new MutationObserver(() => { if (Services.prefs.getBoolPref("folio.seethrough", false)) this.apply(); })
+    new MutationObserver(() => { if (Services.prefs.getBoolPref("folio.seethrough.active", false)) this.apply(); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ["folio-light"] });
     window.addEventListener("unload", () => clearInterval(this._desktopWatch), { once: true });
   },
@@ -264,6 +276,24 @@ const FolioTheme = {
   // Reading a palette is async (awww query + image decode, ~200 ms). Until it finished, applyAccent() painted the SPACE
   // color (Space 2 = #f7a27a) into the see-through glass, so every launch flashed orange. The last palette of each
   // wallpaper / of the desktop is kept in a pref and painted synchronously first; the async read only corrects it.
+  // Wallpaper glass (2026-11-27, Sammy: "let the user make it less blurred and more glassy"; wallpaper mode only, never
+  // mixed with see-through): folio.wallpaper.tint scales the readability tint Folio computes per picture (100 = as
+  // computed, 0 = clear glass, 200 = twice as dark), folio.wallpaper.blur is the sidebar's blur in px.
+  glass(scrim) {
+    if (!scrim) return scrim;
+    const k = Math.max(0, Math.min(200, Services.prefs.getIntPref("folio.wallpaper.tint", 90))) / 100;
+    if (k === 1) return scrim;
+    return scrim.replace(/rgba\((\d+),(\d+),(\d+),([\d.]+)\)/g, (m, r, g, b, a) => `rgba(${r},${g},${b},${Math.min(0.95, +a * k).toFixed(3)})`);
+  },
+  applyGlass() {
+    const root = document.documentElement;
+    const blur = Math.max(0, Math.min(60, Services.prefs.getIntPref("folio.wallpaper.blur", 36)));
+    root.style.setProperty("--folio-wp-blur", blur + "px");
+    if (this._scrim) {
+      root.style.setProperty("--folio-sidebar-scrim", this.glass(this._scrim[0]));
+      root.style.setProperty("--folio-sidebar-scrim-r", this.glass(this._scrim[1]));
+    }
+  },
   CACHE: "folio.theme.paletteCache",
   cacheKey(seethrough) {
     const light = document.documentElement.hasAttribute("folio-light") ? "1" : "0";
@@ -300,8 +330,7 @@ const FolioTheme = {
       root.style.removeProperty("--folio-sidebar-scrim-r");
       root.setAttribute("folio-desktop-palette", "");
     } else {
-      if (p.scrim) root.style.setProperty("--folio-sidebar-scrim", p.scrim);
-      if (p.scrim || p.scrimRight) root.style.setProperty("--folio-sidebar-scrim-r", p.scrimRight || p.scrim);
+      if (p.scrim) { this._scrim = [p.scrim, p.scrimRight || p.scrim]; this.applyGlass(); }
       if (p.imgW) this._wallSize = [p.imgW, p.imgH || 9];
     }
     return true;
@@ -314,7 +343,7 @@ const FolioTheme = {
     // prefs = two calls; the slower desktop one finished last and painted Space 2's purple over Space 1).
     const gen = this._gen = (this._gen || 0) + 1;
     this.watchDesktop();
-    const seethrough = Services.prefs.getBoolPref("folio.seethrough", false);
+    const seethrough = Services.prefs.getBoolPref("folio.seethrough.active", false);
     // Wallpaper spaces: the image itself still loads async; until then the space color must not take the accent.
     this._holdAccent = !!(seethrough || Services.prefs.getStringPref(this.PREF, "")) && this.applyCached(seethrough);
     if (seethrough) return this.applyDesktop(gen);
@@ -335,6 +364,7 @@ const FolioTheme = {
       this.publish(null);
       return;
     }
+    this._override = this.overrideFor(Services.prefs.getStringPref(this.PREF, ""));
     try {
       const p = await this.palette(url);
       // Decode before the swap, or the window shows no wallpaper for a moment (2026-11-26, big images).
@@ -349,8 +379,8 @@ const FolioTheme = {
       root.style.setProperty("--folio-surface", p.surface);
       root.style.setProperty("--folio-grid", p.grid);
       this._wallSize = [p.imgW || 16, p.imgH || 9];
-      root.style.setProperty("--folio-sidebar-scrim", p.scrim);
-      root.style.setProperty("--folio-sidebar-scrim-r", p.scrimRight || p.scrim);
+      this._scrim = [p.scrim, p.scrimRight || p.scrim];
+      this.applyGlass();
       root.style.setProperty("--folio-wallpaper", `url("${url}")`);
       root.setAttribute("folio-wallpaper", "");
       this._holdAccent = false;
@@ -369,9 +399,27 @@ const FolioTheme = {
 
   // The site skins (WhatsApp, Folio Pages) read this through the bridge (FolioSkins.sys.mjs /state) so every themed
   // site uses the same accent and sidebar color as the browser. Cleared when there is no wallpaper theme.
+  // Your own theme colors, per wallpaper: folio.theme.overrides = { "<wallpaper file>": { accent: "#rrggbb", sidebarBg: "#rrggbb" } }.
+  OVERRIDES: "folio.theme.overrides",
+  readOverrides() {
+    try { const o = JSON.parse(Services.prefs.getStringPref(this.OVERRIDES, "{}")); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+  },
+  overrideFor(path) { return (path && this.readOverrides()[path]) || null; },
+  // Set (hex) or clear (null) one color of the current wallpaper's theme; every window repaints through the pref observer.
+  setOverride(key, value) {
+    const path = Services.prefs.getStringPref(this.PREF, "");
+    if (!path) return;
+    const all = this.readOverrides();
+    const mine = { ...(all[path] || {}) };
+    if (value) mine[key] = value; else delete mine[key];
+    if (Object.keys(mine).length) all[path] = mine; else delete all[path];
+    for (const k of Object.keys(all)) if (k !== path && !k) delete all[k];
+    Services.prefs.setStringPref(this.OVERRIDES, JSON.stringify(all));
+  },
   publish(p) {
     try {
-      if (p) Services.prefs.setStringPref("folio.theme.palette", JSON.stringify({ accent: p.accent, sidebarBg: p.sidebarBg }));
+      if (p) Services.prefs.setStringPref("folio.theme.palette", JSON.stringify({ accent: p.accent, sidebarBg: p.sidebarBg,
+        autoAccent: p.autoAccent || p.accent, autoSidebarBg: p.autoSidebarBg || p.sidebarBg }));
       else Services.prefs.clearUserPref("folio.theme.palette");
     } catch (e) { /* the skins keep their last palette */ }
   },

@@ -208,15 +208,58 @@
     lastGuard: null,   // { time, count }
     _unit: undefined,
     async unit() {
-      if (this._unit !== undefined) return this._unit;
-      this._unit = null;
+      if (this._unit) return this._unit;
       try {
         // /proc files report size 0, so ask for bytes explicitly.
         const txt = new TextDecoder().decode(await IOUtils.read("/proc/self/cgroup", { maxBytes: 8192 }));
         const m = /(folio-\d+\.scope)/.exec(txt);
         if (m) this._unit = m[1];
       } catch (e) { /* not Linux */ }
-      return this._unit;
+      return this._unit || null;
+    },
+    // 2026-12-02: the limits used to need the folio-launch script, which only existed on Sammy's machine, so for
+    // everyone else the CPU limit and "Yield to other apps" did nothing. Now Folio moves its own running processes
+    // into a new systemd user scope (StartTransientUnit with their PIDs, the same thing systemd-run --scope does at
+    // launch); processes started later inherit it. Only done when a limit is switched on. Linux with systemd only.
+    async adopt() {
+      if (AppConstants.platform !== "linux") return null;
+      const have = await this.unit();
+      if (have) return have;
+      if (this._adopting) return this._adopting;
+      this._adopting = (async () => {
+        try {
+          const self = Number(Services.appinfo.processID);
+          // Folio's whole process tree (content processes, fork server, RDD, utility...), read from /proc.
+          const parent = new Map();
+          for (const name of await IOUtils.getChildren("/proc")) {
+            const pid = Number(PathUtils.filename(name));
+            if (!pid) continue;
+            try {
+              const st = new TextDecoder().decode(await IOUtils.read(name + "/stat", { maxBytes: 1024 }));
+              parent.set(pid, Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]));
+            } catch (e) { /* gone */ }
+          }
+          const mine = [];
+          for (const pid of parent.keys()) {
+            for (let p = pid, n = 0; p > 1 && n < 64; p = parent.get(p) || 0, n++) if (p === self) { mine.push(pid); break; }
+          }
+          const unit = `folio-${self}.scope`;
+          const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+          const p = await Subprocess.call({
+            command: "/usr/bin/busctl",
+            arguments: ["--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+              "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail",
+              "2", "PIDs", "au", String(mine.length), ...mine.map(String), "CollectMode", "s", "inactive-or-failed", "0"],
+          });
+          if ((await p.wait()).exitCode !== 0) return null;
+          for (let i = 0; i < 20 && !(await this.unit()); i++) await new Promise(r => setTimeout(r, 100));
+          return await this.unit();
+        } catch (e) {
+          console.warn("Folio limits: could not create a scope", e);
+          return null;
+        } finally { this._adopting = null; }
+      })();
+      return this._adopting;
     },
     cores() { return Math.max(1, window.navigator.hardwareConcurrency || 1); },
     wanted() {
@@ -239,7 +282,8 @@
         const env = [`MEMORY_HIGH=${w.mem > 0 ? w.MemoryHigh : ""}`, `CPU_QUOTA=${w.CPUQuota}`, `CPU_WEIGHT=${w.low ? w.CPUWeight : ""}`].join("\n") + "\n";
         await IOUtils.writeUTF8(PathUtils.join(dir, "limits.env"), env);
       } catch (e) { /* read-only home */ }
-      const unit = await this.unit();
+      const any = w.mem > 0 || w.cpu > 0 || w.low;
+      const unit = any ? await this.adopt() : await this.unit();
       if (!unit) return false;
       try {
         const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
@@ -316,6 +360,27 @@
       try { mm.minimizeMemoryUsage(() => {}); } catch (e) { console.warn("Folio idle trim:", e); }
     },
   };
+  // Settle GC (2026-12-02, measured): Gecko runs a GC in a content process when its page finishes loading, but the
+  // main process only collects under allocation pressure, so after a burst of page loads ~40 MB of dead JS (parsed
+  // remote-settings dumps, startup work, ctypes buffers) stayed in it for minutes. When no tab in any window has been
+  // loading for SETTLE_MS, collect once in the main process only, on an idle slice. Caches and pages are untouched.
+  const SETTLE_MS = 20000;
+  T.lastBusy = Date.now();
+  T.settledGC = 0;
+  T.settle = () => {
+    const wins = [...Services.wm.getEnumerator("navigator:browser")];
+    if (wins[0] !== window) return; // one window runs it for the app
+    const busy = wins.some(w => w.gBrowser?.tabs.some(t => t.hasAttribute("busy")));
+    const now = Date.now();
+    if (busy) { T.lastBusy = now; return; }
+    if (now - T.lastBusy < SETTLE_MS || T.settledGC >= T.lastBusy) return;
+    T.settledGC = now;
+    ChromeUtils.idleDispatch(() => {
+      try { Cu.forceGC(); Cu.forceCC(); Cu.forceShrinkingGC(); } catch (e) { console.warn("Folio settle GC:", e); }
+    }, { timeout: 10000 });
+  };
+  const settleTimer = setInterval(T.settle, 5000);
+  window.addEventListener("unload", () => clearInterval(settleTimer), { once: true });
   window.FolioIdleTrim = T;
   for (const ev of ["keydown", "mousedown", "wheel", "pointermove"]) window.addEventListener(ev, T.activity, { capture: true, passive: true });
   const timer = setInterval(T.check, 15000);

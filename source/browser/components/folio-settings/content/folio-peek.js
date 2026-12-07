@@ -94,9 +94,14 @@ const FolioPeek = {
     if (on === this.on) return;
     this.on = on;
     if (on) {
-      const top = Math.round(document.getElementById("navigator-toolbox")?.getBoundingClientRect().bottom || 0);
+      // Island layout: there is no top bar (the pill floats, and sits ABOVE the window while idle), so measuring it put the
+      // peek at -22 px and cut its first row of Essentials (2026-12-01, Sammy). The peek keeps the normal 8 px margin there.
+      const top = root.hasAttribute("folio-island") ? 2 : Math.round(document.getElementById("navigator-toolbox")?.getBoundingClientRect().bottom || 0);
       root.style.setProperty("--folio-peek-top", (top + 6) + "px");
-      root.style.setProperty("--folio-peek-w", Services.prefs.getIntPref("folio.sidebar.width", 260) + "px");
+      // Icons only: the floating sidebar is the same narrow strip as the docked one (2026-11-27, Sammy: it floated at the
+      // full width with the icons stranded in the middle and the space switcher off to one side).
+      const iconsOnly = Services.prefs.getBoolPref("folio.sidebar.icons", false);
+      root.style.setProperty("--folio-peek-w", (iconsOnly ? (window.FolioSidebar?.ICON_WIDTH || 56) : Services.prefs.getIntPref("folio.sidebar.width", 260)) + "px");
       root.setAttribute("folio-peek", "");
       // Wallpaper inside the floating sidebar: drawn at the window's "cover" size and shifted by where the panel
       // rests, so it is exactly the part of the wallpaper behind it, and it slides in already lined up (2026-11-26:

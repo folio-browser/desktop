@@ -1,9 +1,62 @@
 --- a/browser/components/migration/ChromeMigrationUtils.sys.mjs
 +++ b/browser/components/migration/ChromeMigrationUtils.sys.mjs
-@@ -330,6 +330,8 @@
-         Edge: [["Home", ".config", "microsoft-edge"]],
-         Opera: [["Home", ".config", "opera"]],
-         Vivaldi: [["Home", ".config", "vivaldi"]],
+@@ -287,6 +287,9 @@
+         Opera: [["AppData", "Opera Software", "Opera Stable"]],
+         "Opera GX": [["AppData", "Opera Software", "Opera GX Stable"]],
+         Vivaldi: [["LocalAppData", "Vivaldi", "User Data"]],
++        // Folio: Helium on Windows (imputnet/helium-windows). Chromium's <Company>\<Product>\User Data layout; the
++        // path is from third-party docs, not yet checked on a real Windows install.
++        Helium: [["LocalAppData", "imput", "Helium", "User Data"]],
+       },
+       macosx: {
+         Brave: [
+@@ -304,14 +307,25 @@
+         ],
+         Opera: [["ULibDir", "Application Support", "com.operasoftware.Opera"]],
+         Vivaldi: [["ULibDir", "Application Support", "Vivaldi"]],
++        Helium: [["ULibDir", "Application Support", "net.imput.helium"]],
+       },
++      // Folio: Flatpak installs keep their data in ~/.var/app/<app id>/config/..., Snap installs in ~/snap/<name>/...
++      // Each list is tried in order; the first folder that exists wins.
+       linux: {
+-        Brave: [["Home", ".config", "BraveSoftware", "Brave-Browser"]],
+-        Chrome: [["Home", ".config", "google-chrome"]],
++        Brave: [
++          ["Home", ".config", "BraveSoftware", "Brave-Browser"],
++          ["Home", ".var", "app", "com.brave.Browser", "config", "BraveSoftware", "Brave-Browser"],
++          ["Home", "snap", "brave", "current", ".config", "BraveSoftware", "Brave-Browser"],
++        ],
++        Chrome: [
++          ["Home", ".config", "google-chrome"],
++          ["Home", ".var", "app", "com.google.Chrome", "config", "google-chrome"],
++        ],
+         "Chrome Beta": [["Home", ".config", "google-chrome-beta"]],
+         "Chrome Dev": [["Home", ".config", "google-chrome-unstable"]],
+         Chromium: [
+           ["Home", ".config", "chromium"],
++          ["Home", ".var", "app", "org.chromium.Chromium", "config", "chromium"],
+ 
+           // If we're installed normally, we can look for Chromium installed
+           // as a Snap on Ubuntu Linux by looking here.
+@@ -327,9 +341,20 @@
+         // Opera GX is not available on Linux.
+         // Canary is not available on Linux.
+ 
+-        Edge: [["Home", ".config", "microsoft-edge"]],
+-        Opera: [["Home", ".config", "opera"]],
+-        Vivaldi: [["Home", ".config", "vivaldi"]],
++        Edge: [
++          ["Home", ".config", "microsoft-edge"],
++          ["Home", ".var", "app", "com.microsoft.Edge", "config", "microsoft-edge"],
++        ],
++        Opera: [
++          ["Home", ".config", "opera"],
++          ["Home", ".var", "app", "com.opera.Opera", "config", "opera"],
++        ],
++        Vivaldi: [
++          ["Home", ".config", "vivaldi"],
++          ["Home", ".var", "app", "com.vivaldi.Vivaldi", "config", "vivaldi"],
++        ],
 +        // Folio: Helium (imput's Chromium-based browser). Verified on Linux only.
 +        Helium: [["Home", ".config", "net.imput.helium"]],
        },

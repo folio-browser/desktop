@@ -7,6 +7,15 @@
  * swipe through the same actor; over the sidebar it's caught here). */
 
 var FolioZen = {
+  // Firefox's violet tokens remapped onto the accent: 0-40 blend toward white, 50 is the accent, 60-110 toward black;
+  // the "desaturated" ones are the same with most of the color taken out (they tint greys: toolbar text, borders).
+  violetScale(hex) {
+    const shade = (n) => n < 50 ? `color-mix(in oklch, ${hex} ${40 + n * 1.2}%, white)` : n === 50 ? hex : `color-mix(in oklch, ${hex} ${100 - (n - 50) * 1.15}%, black)`;
+    const out = [];
+    for (let n = 0; n <= 110; n += 10) out.push(`--color-violet-${n}: ${shade(n)} !important;`);
+    for (let n = 0; n <= 90; n += 10) out.push(`--color-violet-desaturated-${n}: color-mix(in oklch, ${shade(n)} 22%, ${n < 50 ? "#ececec" : "#2a2a2a"}) !important;`);
+    return out.join(" ");
+  },
   init() {
     try {
       ChromeUtils.registerWindowActor("FolioZen", {
@@ -102,6 +111,15 @@ var FolioZen = {
     b.tabIndex = 0;
     const star = document.getElementById("star-button-box");
     if (star?.parentNode === actions) actions.insertBefore(b, star); else actions.append(b);
+    // The Extensions button lives in the address bar, right next to this Zen lotus (Sammy, 2026-11-28, said many times).
+    // It stays Firefox's own button (its panel, pinning and badges keep working); put back after toolbar changes.
+    const placeExt = () => {
+      const ext = document.getElementById("unified-extensions-button");
+      if (ext && ext.previousElementSibling !== b) { b.after(ext); ext.classList.add("folio-urlbar-ext"); }
+    };
+    placeExt();
+    window.addEventListener("aftercustomization", placeExt);
+    setTimeout(placeExt, 1500); // late toolbar builds at startup
     const update = () => {
       const uri = gBrowser.selectedBrowser.currentURI;
       const web = /^https?$/.test(uri?.scheme || "");
@@ -239,8 +257,16 @@ var FolioZen = {
             --color-accent-secondary: ${hex} !important;
             --button-background-color-primary-disabled: color-mix(in srgb, ${hex} 40%, transparent) !important;
             --button-text-color-primary-disabled: color-mix(in srgb, ${fg} 60%, transparent) !important;
-            --color-violet-30: ${hex} !important; --color-violet-50: ${hex} !important; --color-violet-60: ${hover} !important; }
-          :root { accent-color: ${hex}; } }`;
+            /* the WHOLE violet scale, not three shades (2026-11-27, Sammy: purple hover pills): Firefox 161 uses violet 0-110 and
+               violet-desaturated 0-90 for hovers, buttons, info bars and toolbar text. Each shade = the accent at that lightness. */
+            ${FolioZen.violetScale(hex)}
+            /* links (address-bar results, about: pages): on Linux Firefox uses the desktop's accent here, so a matugen
+               theme turned them red over a blue wallpaper (2026-11-27). Lifted on dark, deepened on light. */
+            --link-color: light-dark(color-mix(in srgb, ${hex} 70%, black), color-mix(in srgb, ${hex} 72%, white)) !important;
+            --link-color-hover: light-dark(color-mix(in srgb, ${hex} 60%, black), color-mix(in srgb, ${hex} 55%, white)) !important;
+            --link-color-active: light-dark(color-mix(in srgb, ${hex} 50%, black), color-mix(in srgb, ${hex} 45%, white)) !important; }
+          :root { accent-color: ${hex}; }
+          menupopup::part(drop-indicator) { background-color: ${hex} !important; } }`;
         const uri = Services.io.newURI("data:text/css;charset=utf-8," + encodeURIComponent(css));
         if (FolioZen._accentSheet && sss.sheetRegistered(FolioZen._accentSheet, sss.USER_SHEET)) sss.unregisterSheet(FolioZen._accentSheet, sss.USER_SHEET);
         sss.loadAndRegisterSheet(uri, sss.USER_SHEET);

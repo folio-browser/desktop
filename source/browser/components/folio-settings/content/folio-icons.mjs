@@ -66,7 +66,9 @@ export function makeIcon(doc, name, opts = {}) {
   const moving = [];
   const build = (f) => {
     const node = doc.createElementNS(SVG_NS, f.tag);
-    for (const [k, val] of Object.entries(f.attrs)) node.setAttribute(k, val);
+    // "style" goes through the DOM (node.style), not the attribute: pages with a strict CSP (about:folio's style-src)
+    // block style attributes, which left the animated icons without their transform origins (2026-11-27 polish pass).
+    for (const [k, val] of Object.entries(f.attrs)) { if (k === "style") node.style.cssText = val; else node.setAttribute(k, val); }
     for (const c of f.children) node.append(build(c));
     if (f.motion) moving.push([node, f.motion]);
     return node;

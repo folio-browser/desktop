@@ -1,6 +1,6 @@
 --- a/toolkit/themes/shared/aboutNetError.css
 +++ b/toolkit/themes/shared/aboutNetError.css
-@@ -353,3 +353,13 @@
+@@ -353,3 +353,26 @@
      background-position-x: right;
    }
  }
@@ -14,3 +14,16 @@
 +@media (max-width: 640px) { .img-container > img, .img-container > img.no-connection { margin-inline-end: 0 !important; margin-block-end: 20px !important; } }
 +/* Centered in the page like the new tab's logo and clock. */
 +body.felt-privacy-body { justify-content: center !important; padding-block: 0 !important; }
++
++/* Folio (2026-12-05): like the new tab: the F (150 px, the window's accent) ABOVE the text, both centered.
++   Before, a fixed lavender/orange picture sat small and left of the text. */
++.felt-privacy-container { flex-direction: column !important; align-items: center !important; }
++.felt-privacy-container > .container { width: fit-content !important; max-width: min(640px, 92vw); }
++#error-title, #error-intro { text-align: center; }
++.img-container > img, .img-container > img.no-connection { margin-inline-end: 0 !important; margin-block-end: 20px !important; }
++.folio-mark {
++  width: 150px; height: 150px; margin-block-end: 28px;
++  mask: url("chrome://global/skin/illustrations/folio-mark.svg") center / contain no-repeat;
++  background: linear-gradient(135deg, color-mix(in srgb, var(--folio-accent, #9d8cff) 55%, white) 0%,
++    color-mix(in srgb, var(--folio-accent, #9d8cff) 80%, transparent) 55%, color-mix(in srgb, var(--folio-accent, #9d8cff) 90%, black) 100%);
++}

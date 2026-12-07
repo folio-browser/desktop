@@ -2,7 +2,7 @@
    With folio.seethrough on, big opaque page backgrounds are made transparent so the window's glass shows through
    (idea from the Transparent Zen add-on, MIT: github.com/frostybiscuit/transparent-zen; this is our own small version).
    Inline !important styles are used because they beat every site rule and Dark Reader's. */
-const PREF = "folio.seethrough";
+const PREF = "folio.seethrough.active"; // effective state (OS can blur AND the user wants it), set by folio-seethrough.js
 const SKIP_HOSTS = ["web.whatsapp.com"]; // themed by the built-in site skin
 
 export class FolioSeeThroughChild extends JSWindowActorChild {
@@ -26,7 +26,7 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
 
   #eligible() {
     const doc = this.document;
-    if (!doc || !doc.documentElement || doc.contentType !== "text/html") return false;
+    if (!doc || !doc.documentElement || !(doc.contentType === "text/html" || doc.contentType === "text/plain" || doc.contentType === "application/xhtml+xml")) return false;
     try { if (SKIP_HOSTS.includes(doc.location.hostname)) return false; } catch (e) { return false; }
     return true;
   }
@@ -85,11 +85,21 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     return light >= dark;
   }
 
+  // Our own style edits must not wake our own observer: on a light page with no background that re-scanned forever,
+  // every 400 ms per page, extension background pages included (found 2026-12-03 with the profiler).
   #scan() {
+    try { this.#rescan(); } finally { this.#obs?.takeRecords(); }
+  }
+  #rescan() {
     if (!this.#on) return;
     const doc = this.document, win = this.contentWindow;
     if (!doc || !win || !doc.body) return;
-    if (!this.#readsDark()) { this.#restore(); return; } // light-only site: keep its own background
+    // Light-only site: keep its own background. But a page that paints NO background at all (extension welcome pages, plain
+    // text, bare HTML) only looked white because the canvas was white; with a transparent browser that canvas is clear,
+    // so its dark text sat on dark glass (2026-12-01, Sammy: Proton VPN welcome page "black and not clear"). Give those a
+    // light backdrop.
+    if (!this.#readsDark()) { this.#restore(); this.#ensureBackdrop(); return; }
+    this.#dropBackdrop();
     FolioSeeThroughChild.#clear(doc.documentElement);
     FolioSeeThroughChild.#clear(doc.body);
     let level = [doc.body], n = 0;
@@ -114,6 +124,21 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     // (Light-mode frosted page controls were tried and removed 2026-11-26: sites theme their own search bars and
     // buttons through their own settings; Folio leaves them alone. #restoreLight still clears any leftovers.)
     this.#restoreLight();
+  }
+
+  #ensureBackdrop() {
+    const doc = this.document, win = this.contentWindow;
+    const html = doc.documentElement, body = doc.body;
+    const C = FolioSeeThroughChild;
+    if (C.#alpha(win.getComputedStyle(html).backgroundColor) > 0.05 || C.#alpha(win.getComputedStyle(body).backgroundColor) > 0.05) return;
+    html.setAttribute("data-folio-backdrop", "");
+    html.style.setProperty("background-color", "rgb(250, 250, 252)", "important");
+  }
+  #dropBackdrop() {
+    const html = this.document?.documentElement;
+    if (!html?.hasAttribute("data-folio-backdrop")) return;
+    html.removeAttribute("data-folio-backdrop");
+    html.style.removeProperty("background-color");
   }
 
   // Light chosen (folio.seethrough.lightLook): the glass stays clear like dark, but search bars, text fields and solid
@@ -214,6 +239,7 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     const doc = this.document;
     if (!doc) return;
     this.#restoreLight();
+    this.#dropBackdrop();
     for (const el of doc.querySelectorAll("[data-folio-see]")) {
       el.removeAttribute("data-folio-see");
       el.style.removeProperty("background-color");

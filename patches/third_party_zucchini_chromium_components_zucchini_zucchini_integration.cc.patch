@@ -1,0 +1,59 @@
+--- a/third_party/zucchini/chromium/components/zucchini/zucchini_integration.cc
++++ b/third_party/zucchini/chromium/components/zucchini/zucchini_integration.cc
+@@ -2,6 +2,11 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++// Folio (2026-11-28): the system clang 23.1.4 refuses `__try` around objects with destructors ("'__try' is not permitted in
++// functions that require object unwinding", even with /EHa), so the SEH page-error filter is switched off here, the same
++// way Mozilla's own builds without SEH do. Cost: an I/O error on a memory-mapped update file crashes the updater instead of
++// returning a clean error. Revert with a clang that supports it.
++#undef HAVE_SEH_EXCEPTIONS
+ #include "components/zucchini/zucchini_integration.h"
+ 
+ #include <stdint.h>
+@@ -110,7 +115,7 @@
+                          base::File new_file,
+                          const FileNames& names,
+                          bool force_keep) {
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+   ExceptionFilterHelper exception_filter_helper;
+   __try {
+ #endif
+@@ -120,7 +125,7 @@
+                  << mapped_patch.error();
+       return status::kStatusFileReadError;
+     }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+     exception_filter_helper.AddRange(
+         {mapped_patch.data(), mapped_patch.length()});
+ #endif
+@@ -137,7 +142,7 @@
+                  << mapped_old.error();
+       return status::kStatusFileReadError;
+     }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+     exception_filter_helper.AddRange({mapped_old.data(), mapped_old.length()});
+ #endif
+ 
+@@ -154,7 +159,7 @@
+     if (force_keep) {
+       mapped_new.Keep();
+     }
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+     exception_filter_helper.AddRange({mapped_new.data(), mapped_new.length()});
+ #endif
+ 
+@@ -168,7 +173,7 @@
+     // Successfully patch |mapped_new|. Explicitly request file to be kept.
+     return mapped_new.Keep() ? status::kStatusSuccess
+                              : status::kStatusFileWriteError;
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && defined(HAVE_SEH_EXCEPTIONS)
+   } __except (exception_filter_helper.FilterPageError(
+       GetExceptionInformation()->ExceptionRecord)) {
+     LOG(ERROR) << "EXCEPTION_IN_PAGE_ERROR while "

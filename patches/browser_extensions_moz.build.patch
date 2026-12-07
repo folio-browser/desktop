@@ -1,0 +1,19 @@
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -2,12 +2,14 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
++# Folio (2026-12-02): ipp-activator (Mozilla IP Protection promo, fetches remote breakage lists, may hook all
++# media/frame/XHR requests) and search-detection (reports search redirects to Mozilla telemetry) are not built:
++# no feature for Folio users, cost memory/CPU in the add-on process. Folders kept (glean metrics_index reads
++# search-detection/metrics.yaml).
+ DIRS += [
+     "formautofill",
+-    "ipp-activator",
+     "webcompat",
+     "pictureinpicture",
+-    "search-detection",
+     "newtab",
+ ]
+ 

@@ -16,18 +16,8 @@ const FOLIO_ELEMENTS = [
     "group": "Toolbar"
   },
   {
-    "key": "home",
-    "label": "Home",
-    "group": "Toolbar"
-  },
-  {
     "key": "sidebarbtn",
-    "label": "Sidebar button",
-    "group": "Toolbar"
-  },
-  {
-    "key": "alltabs",
-    "label": "Tab list",
+    "label": "Sound button",
     "group": "Toolbar"
   },
   {
