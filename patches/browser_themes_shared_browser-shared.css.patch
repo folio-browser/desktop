@@ -1,6 +1,6 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2216 @@
+@@ -1791,3 +1791,2227 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1399,6 +1399,17 @@
 +#folio-sidebar, #folio-sidebar-tabs { -moz-window-dragging: drag; }
 +#folio-sidebar :is(toolbarbutton, button, input, .folio-side-tab, .folio-essential, #urlbar, #urlbar *, .folio-space-dot, .folio-folder, menulist, [role="button"], a, image) {
 +  -moz-window-dragging: no-drag;
++}
++/* Windows (2026-12-11, Sammy tested it): the OS treats a drag region as the window's caption. It swallows right-clicks
++   (system menu instead of Folio's space/tab menus) and turns a double-click into Maximize, and the page never sees
++   either event. So on Windows the sidebar is NOT a drag area: double-click opens a tab, right-click opens the menus.
++   The window is still movable by the slim strip along the sidebar's very top (its own 8px padding, nothing sits there). */
++@media (-moz-platform: windows) {
++  #folio-sidebar, #folio-sidebar-tabs { -moz-window-dragging: no-drag; }
++  #folio-sidebar::before {
++    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 8px; z-index: 5;
++    -moz-window-dragging: drag;
++  }
 +}
 +
 +/* Split layouts (folio.split.layout via FolioSidebar.watchSplitLayout). Columns is Firefox's own. */
