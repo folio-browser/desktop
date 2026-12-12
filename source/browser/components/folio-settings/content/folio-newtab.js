@@ -9,7 +9,12 @@ async function applyWallpaper() {
   const gen = ++wallpaperGen;
   const seeThrough = prefs.getBoolPref("folio.seethrough.active", false);  // see-through window: the desktop is the background
   document.body.classList.toggle("seethrough", seeThrough);
-  const path = seeThrough ? "" : prefs.getStringPref("folio.theme.wallpaper.path", "");
+  let path = seeThrough ? "" : prefs.getStringPref("folio.theme.wallpaper.path", "");
+  // Fake glass (Windows 10, 2026-12-11): the window shows the desktop wallpaper, so this page does too.
+  try {
+    const top = window.browsingContext?.topChromeWindow;
+    if (!path && !seeThrough && top?.document.documentElement.hasAttribute("folio-seethrough-fake")) path = await top.FolioTheme.desktopWallpaperPath();
+  } catch (e) {}
   let url = "";
   if (path) {
     try { url = URL.createObjectURL(new Blob([await IOUtils.read(path)], { type: "image/jpeg" })); } catch (e) {}
@@ -55,6 +60,7 @@ function syncAccent() {
 try {
   const top = window.browsingContext?.topChromeWindow;
   if (top) new top.MutationObserver(syncAccent).observe(top.document.documentElement, { attributes: true, attributeFilter: ["style", "folio-wallpaper"] });
+  if (top) new top.MutationObserver(() => applyWallpaper()).observe(top.document.documentElement, { attributes: true, attributeFilter: ["folio-seethrough-fake"] });
 } catch (e) {}
 syncAccent();
 placeWallpaper();

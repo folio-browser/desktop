@@ -24,8 +24,11 @@
     if (AppConstants.platform !== "win") return true;
     try {
       if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return false;
-      if (parseInt(Services.sysinfo.getProperty("kernel_version"), 10) < 22621) return false;
-    } catch (e) { /* unknown: assume it works */ }
+      // Windows build number ("19045" on Windows 10, "22631" on 11) is the "build" property. ("kernel_version" exists only on
+      // Android: reading it threw, the catch said "assume it works", and Windows 10 got a white see-through window. 2026-12-11)
+      const build = parseInt(Services.sysinfo.getProperty("build"), 10);
+      if (!(build >= 22621)) return false;
+    } catch (e) { return false; /* unknown Windows version: stay solid, never half-transparent */ }
     return true;
   }
   try { window.matchMedia("(prefers-reduced-transparency: reduce)").addEventListener("change", () => apply()); } catch (e) {}
@@ -35,6 +38,12 @@
     // Everything else (page actor, site add-ons, new tab, theme) reads this effective state, not the user's switch.
     if (prefs.getBoolPref(`${P}.active`, false) !== on) prefs.setBoolPref(`${P}.active`, on);
     root.toggleAttribute("folio-seethrough-unavailable", !osBlurOk());
+    // Windows 10 (2026-12-11, a friend's report: "everything white"): it cannot blur behind a window, but it can show the
+    // desktop wallpaper INSIDE the window. With see-through switched on and transparency allowed, folio-theme.js paints
+    // the desktop wallpaper as a wallpaper behind the glass. "Transparency effects" off = the user wants solid: stay solid.
+    let reduce = false;
+    try { reduce = window.matchMedia("(prefers-reduced-transparency: reduce)").matches; } catch (e) {}
+    root.toggleAttribute("folio-seethrough-fake", AppConstants.platform === "win" && prefs.getBoolPref(P, false) && !on && !reduce);
     // Transparent Zen's look (2026-11-26, Sammy: "Folio is VERY white, and very dark in dark mode"): thin glass that keeps
     // the wallpaper's colors, tinted with the space color, in both modes. The old light floor (72/82% white) washed the
     // wallpaper out and the old dark page (62% black) buried it. Light keeps a small floor so dark text still reads.

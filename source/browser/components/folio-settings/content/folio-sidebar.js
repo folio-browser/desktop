@@ -542,7 +542,7 @@ var FolioSidebar = {
     }
 
     const icon = row.querySelector(".folio-side-tab-icon");
-    const favicon = tab.getAttribute("image") || "";
+    const favicon = tab.getAttribute("image") || this.tabIcon(tab);
     if (favicon) { if (icon.getAttribute("src") !== favicon) icon.setAttribute("src", favicon); }
     // A page without a favicon gets Firefox's generic globe (an empty gap looked like a missing row icon).
     else if (tab.linkedBrowser?.currentURI?.schemeIs?.("http") || tab.linkedBrowser?.currentURI?.schemeIs?.("https")) {
@@ -553,8 +553,9 @@ var FolioSidebar = {
     // Folio's own F (new tab page) is drawn in the accent color instead of white.
     if (/folio-mark\.svg$/.test(favicon)) icon.setAttribute("folio-mark", ""); else icon.removeAttribute("folio-mark");
     const title = row.querySelector(".folio-side-tab-title");
-    const label = tab.label || "New Tab";
+    const label = this.tabName(tab) || tab.label || "New Tab";
     if (title.getAttribute("value") !== label) title.setAttribute("value", label);
+    row.toggleAttribute("renamed", !!this.tabName(tab));
     // Keyboard + screen readers: a tab in a vertical tablist; only the selected row is in the Tab order (roving focus).
     if (row.getAttribute("aria-label") !== label) row.setAttribute("aria-label", label);
     row.setAttribute("aria-selected", String(!!tab.selected));
@@ -620,6 +621,27 @@ var FolioSidebar = {
   setTabFolder(tab, id) {
     tab.folioFolder = id || "";
     try { SessionStore.setCustomTabValue(tab, "folioFolder", id || ""); } catch (e) {}
+  },
+  // An icon saved with the tab (imported tabs, 2026-12-11): used only while the tab has no icon of its own.
+  tabIcon(tab) {
+    if (tab.folioIcon === undefined) { let v; try { v = SessionStore.getCustomTabValue(tab, "folioIcon"); } catch (e) {} tab.folioIcon = typeof v === "string" && v.startsWith("data:image/") ? v : ""; }
+    return tab.folioIcon;
+  },
+  // Renamed tabs (2026-12-11): a custom name shown instead of the page title, kept across restarts (session data),
+  // page loads and title changes. Empty = the page's own title. Arc imports carry over names renamed in Arc.
+  tabName(tab) {
+    let v;
+    try { v = SessionStore.getCustomTabValue(tab, "folioName"); } catch (e) {}
+    if (typeof v === "string") tab.folioName = v;
+    return tab.folioName || "";
+  },
+  setTabName(tab, name) {
+    name = (name || "").trim().slice(0, 200);
+    tab.folioName = name;
+    try {
+      if (name) SessionStore.setCustomTabValue(tab, "folioName", name);
+      else SessionStore.deleteCustomTabValue(tab, "folioName");
+    } catch (e) {}
   },
   tabKey(tab) {
     if (!this._keys) this._keys = new WeakMap();
@@ -1649,6 +1671,8 @@ var FolioSidebar = {
       window.FolioToast?.show("Copied link!");
     }]);
     if (tab.soundPlaying || tab.muted) items.push([tab.muted ? "Unmute tab" : "Mute tab", () => tab.toggleMuteAudio()]);
+    items.push(["Rename tab", () => this.renameTabPrompt(tab, row)]);
+    if (this.tabName(tab)) items.push(["Use page title", () => { this.setTabName(tab, ""); this.renderTabs(); }]);
     items.push("-");
     items.push([tab.pinned ? "Unpin tab" : "Pin tab", () => { tab.pinned ? gBrowser.unpinTab(tab) : gBrowser.pinTab(tab); this.renderTabs(); }]);
     items.push([ess ? "Remove from Essentials" : "Pin to Essentials", () => this.toggleEssentialFromTab(tab)]);
@@ -1685,6 +1709,33 @@ var FolioSidebar = {
     }]);
     items.push(["Close tab", () => this.closeTabSafely(tab)]);
     this.showMenu(x, y, items);
+  },
+
+  // Inline rename: the row's title turns into a text field. Enter or clicking away saves, Escape cancels,
+  // an empty name goes back to the page title.
+  renameTabPrompt(tab, row) {
+    row = row && row.isConnected ? row : [...document.querySelectorAll(".folio-side-tab")].find(r => this._rowTabs?.get(r) === tab);
+    const title = row?.querySelector(".folio-side-tab-title");
+    if (!title) return;
+    const input = this.el("input", { class: "folio-tab-input", type: "text", value: this.tabName(tab) || tab.label || "" });
+    input.setAttribute("placeholder", tab.label || "");
+    let finished = false;
+    const done = (save) => {
+      if (finished) return;
+      finished = true;
+      if (save) this.setTabName(tab, input.value === tab.label ? "" : input.value);
+      input.replaceWith(title);
+      this.updateRow(row, tab);
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") done(true);
+      if (e.key === "Escape") done(false);
+    });
+    for (const ev of ["click", "mousedown", "dblclick", "auxclick"]) input.addEventListener(ev, (e) => e.stopPropagation());
+    input.addEventListener("blur", () => done(true));
+    title.replaceWith(input);
+    input.focus(); input.select();
   },
 
   startRename() {

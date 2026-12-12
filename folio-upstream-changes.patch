@@ -69,7 +69,7 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3941,305 @@
+@@ -3941,3 +3941,312 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -173,7 +173,7 @@
 +pref("browser.newtab.url", "about:folio-newtab");  // Folio's own new tab page
 +pref("folio.hide.alltabs", true);  // "Search and manage tabs" button: hidden, not deleted (Settings > Toolbar > Tab list)
 +pref("folio.toolbar.sidebar", true);
-+pref("folio.sidebar.width", 260);
++pref("folio.sidebar.width", 240);  // Sammy's width (2026-12-11, was 260)
 +
 +// Folio: address bar / new tab search suggestions come from the engine the user picked; allow a slow connection (default 500 ms drops them).
 +pref("browser.search.suggest.timeout", 3000);
@@ -258,7 +258,7 @@
 +pref("folio.music.edits", "{}");
 +pref("folio.sounds.master", 100);
 +// Tab Islands (Settings > Tab Management): links opened from a page join it in a folder. folio-sidebar.js islandFor.
-+pref("folio.tabs.islands", false);
++pref("folio.tabs.islands", true);  // on by default (2026-12-11, Sammy's setup)
 +// Wallpaper glass (Settings > Look and Feel, wallpaper mode only): tint strength % of the computed readability tint, blur px.
 +pref("folio.wallpaper.tint", 90);
 +pref("folio.wallpaper.blur", 36);
@@ -375,6 +375,13 @@
 +pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
 +pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
 +pref("browser.contentblocking.cfr-milestone.enabled", false);
++
++// Folio: Sammy's look as the default for everyone (2026-12-11, read from his real profile ~/.local/share/folio/profile):
++// always dark (Settings > Look and Feel can still pick Light or System), page edge to edge with no gaps and no outline.
++pref("layout.css.prefers-color-scheme.content-override", 0);
++pref("browser.theme.toolbar-theme", 0);
++pref("folio.hide.gaps", true);
++pref("folio.hide.outline", true);
 --- a/browser/base/content/browser-box.inc.xhtml
 +++ b/browser/base/content/browser-box.inc.xhtml
 @@ -3,6 +3,24 @@
@@ -1160,7 +1167,7 @@
      "LinksCache.sys.mjs",
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2227 @@
+@@ -1791,3 +1791,2228 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1365,6 +1372,7 @@
 +.folio-side-tab[selected] { background: color-mix(in srgb, currentColor 16%, transparent); }
 +.folio-side-tab-icon { width: 16px; height: 16px; }
 +.folio-side-tab-title { font-size: 13px; }
++.folio-tab-input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: inherit; background: var(--folio-surface); border: 1px solid var(--folio-accent-soft); border-radius: 6px; padding: 1px 6px; margin-inline: 2px; }
 +.folio-side-tab-close {
 +  appearance: none; width: 22px; height: 22px; min-width: 22px;
 +  margin: 0; padding: 0; border: none; border-radius: 6px; background: transparent;

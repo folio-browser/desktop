@@ -58,7 +58,11 @@ const FolioArc = {
     // that holds spaces and items.
     const gi = containers.findIndex(c => c && typeof c === "object" && "global" in c);
     const isData = c => c && typeof c === "object" && Array.isArray(c.spaces) && Array.isArray(c.items);
-    const box = isData(containers[gi + 1]) ? containers[gi + 1] : containers.find(isData);
+    // Without a marker, take the data block with the most spaces that have pinned tabs: a Little Arc window has one untitled
+    // space, so the first block is not always the main sidebar.
+    const pinnedSpaces = c => this.objs(c.spaces).filter(s => { const n = this.pairs(s.newContainerIDs); return n.pinned || this.pairs(s.containerIDs).pinned; }).length;
+    const box = gi >= 0 && isData(containers[gi + 1]) ? containers[gi + 1]
+      : containers.filter(isData).sort((x, y) => (pinnedSpaces(y) - pinnedSpaces(x)) || (y.items.length - x.items.length))[0];
     if (!box) throw new Error("no Arc data found in the file");
     // Prefer each space's newer container list; fall back to the older one.
     const idsOf = s => { const n = this.pairs(s.newContainerIDs); return n.pinned ? n : this.pairs(s.containerIDs); };
@@ -72,7 +76,8 @@ const FolioArc = {
     const asTab = (i) => {
       const t = i?.data?.tab;
       if (!t?.savedURL || !/^https?:/i.test(t.savedURL)) return null;
-      return { url: t.savedURL, title: i.title || t.savedTitle || t.savedURL };
+      // A tab renamed in Arc has its own title next to the page's savedTitle: keep that name in Folio (Rename tab).
+      return { url: t.savedURL, title: i.title || t.savedTitle || t.savedURL, ...(i.title && i.title !== t.savedTitle ? { name: i.title } : {}) };
     };
     // A container's tabs and folders; nested folders flattened into "Parent / Child".
     // `seen` guards against loops (an item listed under its own child): each item is visited once per space.
@@ -82,6 +87,8 @@ const FolioArc = {
         seen.add(i.id);
         const tab = asTab(i);
         if (tab) { (path ? folders.get(path) : loose).push(tab); continue; }
+        // A split view is a wrapper around 2-4 tabs, not a folder: its tabs go into the parent (as Zen's importer does).
+        if (i.data?.splitView) { collect(i.id, path, folders, loose, seen); continue; }
         if (!i.data?.tab && (i.title || kids(i.id).length)) {
           const name = path ? `${path} / ${i.title || "Folder"}` : (i.title || "Folder");
           if (!folders.has(name)) folders.set(name, []);
@@ -129,6 +136,8 @@ const FolioArc = {
         const tab = gBrowser.addTrustedTab(t.url, { createLazyBrowser: true, inBackground: true, lazyTabTitle: t.title });
         S.setTabSpace(tab, sp.id);
         if (folderId) S.setTabFolder(tab, folderId);
+        if (t.name) S.setTabName?.(tab, t.name);
+        (this._newTabs ??= []).push({ tab, url: t.url });
         res.tabs++;
       };
       for (const t of s.tabs) add(t, "");
@@ -153,8 +162,114 @@ const FolioArc = {
   },
 
   async importFrom(path) {
-    const data = this.parse(await IOUtils.readJSON(path));
-    return { ...this.apply(data), file: path };
+    // readUTF8 + JSON.parse, not readJSON: a byte-order mark at the start of the file (Windows tools add one) would make readJSON throw.
+    const data = this.parse(JSON.parse((await IOUtils.readUTF8(path)).replace(/^\uFEFF/, "")));
+    this._newTabs = [];
+    const res = this.apply(data);
+    this.fetchIcons(data, this._newTabs);  // in the background: the import itself is already done
+    return { ...res, file: path };
+  },
+
+  // ---- Icons for what was imported (2026-12-11) ----
+  // A fresh Folio has never visited these sites, so its icon store is empty: Essentials showed letters ("M", "C") and
+  // imported tabs a blank square until opened. Each SITE is asked once for its own icon (the icon its home page names,
+  // else /favicon.ico; no cookies sent, no third-party icon service), shrunk to 64 px and kept as a data: URL, so it
+  // survives sleeping tabs and restarts. Sites that don't answer within 8 s keep the letter.
+  async siteIcon(pageUrl) {
+    const S = window.FolioSidebar;
+    const local = await S.placesIcon?.(pageUrl).catch(() => null);
+    if (local) return local;
+    let origin;
+    try { origin = new URL(pageUrl).origin; } catch (e) { return null; }
+    const get = async (u, kind) => {
+      const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const r = await fetch(u, { credentials: "omit", signal: ctl.signal, redirect: "follow" });
+        if (!r.ok) return null;
+        if (kind === "text") return (await r.text()).slice(0, 400000);
+        const b = await r.blob();
+        return b.size && b.size < 512000 && /^image\//.test(b.type || "image/") ? b : null;
+      } catch (e) { return null; } finally { clearTimeout(timer); }
+    };
+    const shrink = async (blob) => {
+      const url = URL.createObjectURL(blob);
+      try {
+        const img = new Image(); img.src = url; await img.decode();
+        const c = document.createElement("canvas"); c.width = c.height = 64;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0, 64, 64);
+        // A near-black logo (GitHub's) vanishes on Folio's dark tiles: put it on a white circle, like app launchers do.
+        const px = g.getImageData(0, 0, 64, 64).data;
+        let sum = 0, n = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { sum += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; n++; }
+        const dark = !document.documentElement.hasAttribute("folio-light");
+        if (dark && n > 200 && sum / n < 45) {
+          g.clearRect(0, 0, 64, 64);
+          g.fillStyle = "#f4f3f8"; g.beginPath(); g.arc(32, 32, 32, 0, Math.PI * 2); g.fill();
+          g.drawImage(img, 13, 13, 38, 38);
+        }
+        return c.toDataURL("image/png");
+      } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
+    };
+    const cands = [];
+    const html = await get(origin + "/", "text");
+    if (html) {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      // Sites offer light and dark icons (media="(prefers-color-scheme: dark)"): take the ones meant for how Folio looks now.
+      const fits = (l) => { const m = l.getAttribute("media"); try { return !m || window.matchMedia(m).matches; } catch (e) { return true; } };
+      const links = [...doc.querySelectorAll("link[rel][href]")].filter(l => /(^|\s)(icon|apple-touch-icon)(\s|$)/i.test(l.getAttribute("rel")) && fits(l));
+      const score = (l) => {
+        const sz = Math.max(0, ...(l.getAttribute("sizes") || "").split(/\s+/).map(x => parseInt(x, 10) || 0));
+        return (/svg/i.test(l.getAttribute("type") || l.getAttribute("href")) ? 1000 : 0) + (sz >= 32 && sz <= 256 ? 500 - Math.abs(sz - 64) : sz) + (/apple/i.test(l.getAttribute("rel")) ? -50 : 0);
+      };
+      for (const l of links.sort((a, b) => score(b) - score(a))) {
+        try { cands.push(new URL(l.getAttribute("href"), origin + "/").href); } catch (e) {}
+      }
+    }
+    cands.push(origin + "/favicon.ico");
+    for (const u of cands.slice(0, 4)) {
+      if (!/^https?:/.test(u)) continue;
+      const b = await get(u, "blob");
+      const d = b && await shrink(b);
+      if (d) return d;
+    }
+    return null;
+  },
+  async fetchIcons(data, tabs) {
+    const S = window.FolioSidebar;
+    const sites = new Map();  // origin -> Promise<icon>
+    const iconFor = (url) => {
+      let o; try { o = new URL(url).origin; } catch (e) { return; }
+      if (/^https?:/.test(o) && !sites.has(o)) sites.set(o, null);
+    };
+    const favUrls = data.favorites.map(f => f.url);
+    const tabUrls = tabs.map(t => t.url);
+    for (const u of [...favUrls, ...tabUrls]) iconFor(u);
+    // 4 sites at a time
+    const queue = [...sites.keys()];
+    const results = new Map();
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+      while (queue.length) { const o = queue.shift(); results.set(o, await this.siteIcon(o + "/").catch(() => null)); }
+    }));
+    const originOf = (u) => { try { return new URL(u).origin; } catch (e) { return ""; } };
+    // Essentials: saved with the entry (only ones still without an icon).
+    const ess = S.essEntries();
+    let changed = false;
+    const next = ess.map(e => {
+      const icon = !e.icon && favUrls.includes(e.url) ? results.get(originOf(e.url)) : null;
+      if (icon) { changed = true; return { ...e, icon }; }
+      return e;
+    });
+    if (changed) S.setEssEntries(next);
+    // Tabs: only ones that still have no icon of their own (a tab opened meanwhile got the real one).
+    for (const { tab, url } of tabs) {
+      if (!tab.isConnected || tab.getAttribute("image")) continue;
+      const icon = results.get(originOf(url));
+      // setIcon alone is lost on restart for a tab that never loaded (session data keeps no icon for it, Zen's bug
+      // gh-17080): the icon is also saved with the tab, and the sidebar falls back to it (FolioSidebar.tabIcon).
+      if (icon) { try { SessionStore.setCustomTabValue(tab, "folioIcon", icon); tab.folioIcon = icon; gBrowser.setIcon(tab, icon); } catch (e) {} }
+    }
+    S.renderTabs?.();
   },
 };
 window.FolioArc = FolioArc;

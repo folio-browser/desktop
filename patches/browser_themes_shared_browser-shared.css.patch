@@ -1,6 +1,6 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2227 @@
+@@ -1791,3 +1791,2228 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -205,6 +205,7 @@
 +.folio-side-tab[selected] { background: color-mix(in srgb, currentColor 16%, transparent); }
 +.folio-side-tab-icon { width: 16px; height: 16px; }
 +.folio-side-tab-title { font-size: 13px; }
++.folio-tab-input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: inherit; background: var(--folio-surface); border: 1px solid var(--folio-accent-soft); border-radius: 6px; padding: 1px 6px; margin-inline: 2px; }
 +.folio-side-tab-close {
 +  appearance: none; width: 22px; height: 22px; min-width: 22px;
 +  margin: 0; padding: 0; border: none; border-radius: 6px; background: transparent;

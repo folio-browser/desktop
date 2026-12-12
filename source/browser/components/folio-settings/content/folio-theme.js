@@ -258,8 +258,10 @@ const FolioTheme = {
   watchDesktop() {
     if (this._desktopWatch) return;
     const check = async () => {
-      if (!Services.prefs.getBoolPref("folio.seethrough.active", false)) return;
+      const fake = document.documentElement.hasAttribute("folio-seethrough-fake") && !Services.prefs.getStringPref(this.PREF, "");
+      if (!Services.prefs.getBoolPref("folio.seethrough.active", false) && !fake) return;
       const path = await this.desktopWallpaperPath();
+      if (fake) { if (path !== this._fakeSig) this.apply(); return; }
       let stat = null;
       try { stat = path && await IOUtils.stat(path); } catch (e) {}
       const sig = path + "|" + (stat?.lastModified || 0) + "|" + document.documentElement.hasAttribute("folio-light");
@@ -267,8 +269,9 @@ const FolioTheme = {
     };
     this._desktopWatch = setInterval(() => { if (document.hasFocus()) check(); }, 15000);
     window.addEventListener("focus", check);
-    new MutationObserver(() => { if (Services.prefs.getBoolPref("folio.seethrough.active", false)) this.apply(); })
-      .observe(document.documentElement, { attributes: true, attributeFilter: ["folio-light"] });
+    new MutationObserver((recs) => {
+      if (recs.some(r => r.attributeName === "folio-seethrough-fake") || Services.prefs.getBoolPref("folio.seethrough.active", false)) this.apply();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["folio-light", "folio-seethrough-fake"] });
     window.addEventListener("unload", () => clearInterval(this._desktopWatch), { once: true });
   },
 
@@ -345,14 +348,22 @@ const FolioTheme = {
     this.watchDesktop();
     const seethrough = Services.prefs.getBoolPref("folio.seethrough.active", false);
     // Wallpaper spaces: the image itself still loads async; until then the space color must not take the accent.
-    this._holdAccent = !!(seethrough || Services.prefs.getStringPref(this.PREF, "")) && this.applyCached(seethrough);
+    this._holdAccent = !!(seethrough || Services.prefs.getStringPref(this.PREF, "") || root.hasAttribute("folio-seethrough-fake")) && this.applyCached(seethrough);
     if (seethrough) return this.applyDesktop(gen);
     if (root.hasAttribute("folio-desktop-palette")) {
       root.removeAttribute("folio-desktop-palette");
       for (const v of ["--folio-sidebar-bg", "--folio-text", "--folio-muted", "--folio-surface", "--folio-grid", "--folio-accent-soft"]) root.style.removeProperty(v);
     }
     this._desktopSig = null;
-    const url = await this.urlForSaved();
+    // Fake glass (Windows 10, see folio-seethrough.js): no wallpaper of the space's own -> the desktop's, so Folio looks
+    // like the desktop shows through. A space with its own wallpaper keeps it.
+    let wallPath = Services.prefs.getStringPref(this.PREF, "");
+    if (!wallPath && root.hasAttribute("folio-seethrough-fake")) {
+      wallPath = await this.desktopWallpaperPath();
+      this._fakeSig = wallPath;
+      if (gen !== this._gen) return;
+    }
+    const url = await this.urlFor(wallPath);
     if (gen !== this._gen) { if (url) URL.revokeObjectURL?.(url); return; }
     const vars = ["--folio-accent", "--folio-accent-soft", "--folio-sidebar-bg", "--folio-text", "--folio-muted", "--folio-surface", "--folio-grid", "--folio-sidebar-scrim", "--folio-sidebar-scrim-r"];
     if (!url) {
