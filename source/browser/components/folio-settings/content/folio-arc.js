@@ -186,7 +186,17 @@ const FolioArc = {
       try {
         const r = await fetch(u, { credentials: "omit", signal: ctl.signal, redirect: "follow" });
         if (!r.ok) return null;
-        if (kind === "text") return (await r.text()).slice(0, 400000);
+        if (kind === "text") {
+          // Only the <head> is needed: stop reading there (YouTube's home page is ~1 MB).
+          const rd = r.body.getReader(), dec = new TextDecoder(); let t = "";
+          while (t.length < 300000) {
+            const { value, done } = await rd.read(); if (done) break;
+            t += dec.decode(value, { stream: true });
+            if (/<\/head>/i.test(t)) break;
+          }
+          rd.cancel().catch(() => {});
+          return t;
+        }
         const b = await r.blob();
         return b.size && b.size < 512000 && /^image\//.test(b.type || "image/") ? b : null;
       } catch (e) { return null; } finally { clearTimeout(timer); }
@@ -211,6 +221,10 @@ const FolioArc = {
         return c.toDataURL("image/png");
       } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
     };
+    // The tiny /favicon.ico first (a few KB, almost every site has one); the home page's <link rel=icon> only if it fails.
+    const ico = await get(origin + "/favicon.ico", "blob");
+    const icoUrl = ico && await shrink(ico);
+    if (icoUrl) return icoUrl;
     const cands = [];
     const html = await get(origin + "/", "text");
     if (html) {
@@ -226,8 +240,7 @@ const FolioArc = {
         try { cands.push(new URL(l.getAttribute("href"), origin + "/").href); } catch (e) {}
       }
     }
-    cands.push(origin + "/favicon.ico");
-    for (const u of cands.slice(0, 4)) {
+    for (const u of cands.slice(0, 3)) {
       if (!/^https?:/.test(u)) continue;
       const b = await get(u, "blob");
       const d = b && await shrink(b);
@@ -237,39 +250,30 @@ const FolioArc = {
   },
   async fetchIcons(data, tabs) {
     const S = window.FolioSidebar;
-    const sites = new Map();  // origin -> Promise<icon>
-    const iconFor = (url) => {
-      let o; try { o = new URL(url).origin; } catch (e) { return; }
-      if (/^https?:/.test(o) && !sites.has(o)) sites.set(o, null);
-    };
-    const favUrls = data.favorites.map(f => f.url);
-    const tabUrls = tabs.map(t => t.url);
-    for (const u of [...favUrls, ...tabUrls]) iconFor(u);
-    // 4 sites at a time
-    const queue = [...sites.keys()];
-    const results = new Map();
-    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
-      while (queue.length) { const o = queue.shift(); results.set(o, await this.siteIcon(o + "/").catch(() => null)); }
-    }));
     const originOf = (u) => { try { return new URL(u).origin; } catch (e) { return ""; } };
-    // Essentials: saved with the entry (only ones still without an icon).
-    const ess = S.essEntries();
-    let changed = false;
-    const next = ess.map(e => {
-      const icon = !e.icon && favUrls.includes(e.url) ? results.get(originOf(e.url)) : null;
-      if (icon) { changed = true; return { ...e, icon }; }
-      return e;
-    });
-    if (changed) S.setEssEntries(next);
-    // Tabs: only ones that still have no icon of their own (a tab opened meanwhile got the real one).
-    for (const { tab, url } of tabs) {
-      if (!tab.isConnected || tab.getAttribute("image")) continue;
-      const icon = results.get(originOf(url));
-      // setIcon alone is lost on restart for a tab that never loaded (session data keeps no icon for it, Zen's bug
-      // gh-17080): the icon is also saved with the tab, and the sidebar falls back to it (FolioSidebar.tabIcon).
-      if (icon) { try { SessionStore.setCustomTabValue(tab, "folioIcon", icon); tab.folioIcon = icon; gBrowser.setIcon(tab, icon); } catch (e) {} }
-    }
-    S.renderTabs?.();
+    const favUrls = data.favorites.map(f => f.url);
+    const sites = [...new Set([...favUrls, ...tabs.map(t => t.url)].map(originOf).filter(o => /^https?:/.test(o)))];
+    // Each icon is applied the moment its site answers (2026-12-11: waiting for all of them let one slow site, 8 s x 4 tries,
+    // keep every Essential a letter for half a minute).
+    const applyOne = (origin, icon) => {
+      if (!icon) return;
+      const ess = S.essEntries();
+      let changed = false;
+      const next = ess.map(e => (!e.icon && favUrls.includes(e.url) && originOf(e.url) === origin) ? (changed = true, { ...e, icon }) : e);
+      if (changed) S.setEssEntries(next);
+      // Tabs: only ones that still have no icon of their own (a tab opened meanwhile got the real one).
+      for (const { tab, url } of tabs) {
+        if (!tab.isConnected || tab.getAttribute("image") || originOf(url) !== origin) continue;
+        // setIcon alone is lost on restart for a tab that never loaded (session data keeps no icon for it, Zen's bug
+        // gh-17080): the icon is also saved with the tab, and the sidebar falls back to it (FolioSidebar.tabIcon).
+        try { SessionStore.setCustomTabValue(tab, "folioIcon", icon); tab.folioIcon = icon; gBrowser.setIcon(tab, icon); } catch (e) {}
+      }
+      S.renderTabs?.();
+    };
+    const queue = [...sites];
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+      while (queue.length) { const o = queue.shift(); applyOne(o, await this.siteIcon(o + "/").catch(() => null)); }
+    }));
   },
 };
 window.FolioArc = FolioArc;

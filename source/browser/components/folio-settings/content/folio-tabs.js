@@ -262,13 +262,29 @@
       return this._adopting;
     },
     cores() { return Math.max(1, window.navigator.hardwareConcurrency || 1); },
+    // Is any tab playing video or audio? While it is, the memory cap is lifted: a soft cgroup cap cannot hibernate a playing
+    // tab, it can only throttle it (4K on a 1.5 GB cap = the whole browser stalls and swaps). The cap comes back when it stops.
+    mediaPlaying() {
+      for (const t of gBrowser.tabs) {
+        try {
+          if (t.soundPlaying || t.linkedBrowser?.browsingContext?.mediaController?.isPlaying) return true;
+        } catch (e) { /* discarded tab */ }
+      }
+      return false;
+    },
+    _media: false,
+    async checkMedia() {
+      if (!prefs.getIntPref("folio.limit.memoryMB", 0)) return;
+      const now = this.mediaPlaying();
+      if (now !== this._media) { this._media = now; await this.apply(); }
+    },
     wanted() {
       const mem = prefs.getIntPref("folio.limit.memoryMB", 0);
       const cpu = prefs.getIntPref("folio.limit.cpuPercent", 0);
       const low = prefs.getBoolPref("folio.limit.lowPriority", false);
       return {
         mem, cpu, low,
-        MemoryHigh: mem > 0 ? mem + "M" : "infinity",
+        MemoryHigh: mem > 0 && !this._media ? mem + "M" : "infinity",
         CPUQuota: cpu > 0 ? Math.max(1, Math.round(cpu * this.cores())) + "%" : "",
         CPUWeight: low ? "20" : "100",
       };
@@ -279,7 +295,7 @@
       try {
         const dir = PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".config", "folio");
         await IOUtils.makeDirectory(dir, { ignoreExisting: true });
-        const env = [`MEMORY_HIGH=${w.mem > 0 ? w.MemoryHigh : ""}`, `CPU_QUOTA=${w.CPUQuota}`, `CPU_WEIGHT=${w.low ? w.CPUWeight : ""}`].join("\n") + "\n";
+        const env = [`MEMORY_HIGH=${w.mem > 0 ? w.mem + "M" : ""}`, `CPU_QUOTA=${w.CPUQuota}`, `CPU_WEIGHT=${w.low ? w.CPUWeight : ""}`].join("\n") + "\n";
         await IOUtils.writeUTF8(PathUtils.join(dir, "limits.env"), env);
       } catch (e) { /* read-only home */ }
       const any = w.mem > 0 || w.cpu > 0 || w.low;
@@ -297,6 +313,7 @@
     },
     // The memory guard. Called every 20 seconds.
     async guard() {
+      await this.checkMedia();
       const limit = prefs.getIntPref("folio.limit.memoryMB", 0) * 1048576;
       if (!limit) return 0;
       let total;
@@ -319,6 +336,11 @@
   };
   window.FolioLimits = FolioLimits;
   const guardTimer = setInterval(() => FolioLimits.guard(), 20000);
+  // Lift the cap the moment playback starts (the 20 s guard is too slow: 4K fills 1.5 GB in ~2 s), restore it soon after it ends.
+  const mediaCheck = () => setTimeout(() => FolioLimits.checkMedia(), 300);
+  for (const ev of ["DOMAudioPlaybackStarted", "DOMAudioPlaybackStopped", "TabAttrModified"]) window.addEventListener(ev, mediaCheck, true);
+  const mediaTimer = setInterval(() => FolioLimits.checkMedia(), 3000);
+  window.addEventListener("unload", () => clearInterval(mediaTimer), { once: true });
   window.addEventListener("unload", () => clearInterval(guardTimer), { once: true });
   // Apply the saved limits once the window is up, and whenever one changes.
   const limitObserver = { observe: () => FolioLimits.apply() };

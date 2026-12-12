@@ -712,7 +712,7 @@ const PANES = [
       { kind: "note", text: "These apply to wallpaper spaces. See-through spaces have their own settings below." },
     ] },
     { head: "See-through window", text: "The whole window becomes glass and your desktop shows through, blurred. The sidebar is clearer than the page.", search: "see-through transparent transparency glass blur acrylic mica opacity translucent", rows: [
-      { kind: "note", when: () => navigator.platform.startsWith("Win") && (matchMedia("(prefers-reduced-transparency: reduce)").matches || parseInt(Services.sysinfo.getProperty("kernel_version"), 10) < 22621),
+      { kind: "note", when: () => navigator.platform.startsWith("Win") && (matchMedia("(prefers-reduced-transparency: reduce)").matches || !(parseInt(Services.sysinfo.getProperty("build"), 10) >= 22621)),
         text: "See-through needs Windows 11 with Transparency effects on (Windows Settings > Personalization > Colors). Until then Folio stays solid so nothing breaks." },
       prefSwitch("See-through window", "folio.seethrough", true, "see-through transparent glass"),
       { kind: "range", when: seeThroughOn, label: "Sidebar opacity", search: "sidebar opacity transparency", min: 0, max: 90, step: 5, unit: "%",
@@ -952,7 +952,13 @@ function renderBlock(block, query) {
   for (const sub of block.subheads || []) { /* placed by the rows below */ }
   for (const r of rows) {
     if (r.sub) { body.append(el("div", "subhead", r.sub)); continue; }
-    if (r.kind === "note") { body.append(el("div", "row-note pad", r.text)); continue; }
+    if (r.kind === "note") {
+      // A note with a condition (2026-12-12: the "See-through needs Windows 11" note showed on Linux and on Windows 11 too,
+      // because notes skipped their `when`). A condition that throws counts as false.
+      const n = el("div", "row-note pad", r.text);
+      if (r.when) { const ok = () => { try { return !!r.when(); } catch (e) { return false; } }; n.hidden = !ok(); WHEN_ROWS.push([new WeakRef(n), ok]); }
+      body.append(n); continue;
+    }
     const rowEl = r.kind === "range" ? rangeRow(r) : r.kind === "external" ? externalLink(r) : switchRow(r);
     // Rows that only make sense in one mode (2026-11-27: see-through sliders only while see-through is on, wallpaper glass
     // only with a wallpaper): shown or hidden live as the mode changes.
