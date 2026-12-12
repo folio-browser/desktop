@@ -1,0 +1,48 @@
+name: Something's broken
+description: Folio crashed, a feature doesn't work, or a site looks wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time. A few details help me fix it fast.
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Folio version
+      description: Settings > About Folio shows it (for example 161.0, build 20261212...).
+      placeholder: 161.0 (build ...)
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. ...
+  - type: input
+    id: site
+    attributes:
+      label: Website (if it's about a site)
+      placeholder: https://...
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshot or video
+      description: Drag it in here. Optional, but it helps a lot.

@@ -1,0 +1,15 @@
+name: Idea for Folio
+description: A feature you'd like, or something that could work better.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: The problem behind it. Another browser that does it well is useful to mention.
