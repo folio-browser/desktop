@@ -1992,7 +1992,7 @@ var FolioSidebar = {
       await S.init();
       if (P.getBoolPref("folio.search.startSet", false)) return; // the tour picked while we waited
       const brave = S.getEngineByName("Brave Search");
-      if (brave) await S.setDefault(brave, S.CHANGE_REASON.USER);
+      if (brave) { await S.setDefault(brave, S.CHANGE_REASON.USER); try { await S.moveEngine(brave, 0); } catch (e) {} }
       P.setBoolPref("folio.search.startSet", true);
     } catch (e) {}
   },

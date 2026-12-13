@@ -1,0 +1,32 @@
+--- a/browser/components/BrowserGlue.sys.mjs
++++ b/browser/components/BrowserGlue.sys.mjs
+@@ -806,13 +806,23 @@
+     }
+     this._windowsWereRestored = true;
+ 
+-    lazy.PreonboardingSplash.maybeShowStartupSplash();
+-    lazy.BrowserUsageTelemetry.init();
+-    lazy.SearchSERPTelemetry.init();
+-
+-    lazy.Interactions.init();
+-    lazy.PageDataService.init();
++    // Folio (2026-12-14, "Add to Firefox hangs"): these ran in a row with no error handling, so when one of the
++    // earlier ones failed at startup ExtensionsUI.init() never ran and NOTHING listened for the add-on permission
++    // prompt: every install from addons.mozilla.org stalled on the loading bar. Extensions first, each step isolated.
+     lazy.ExtensionsUI.init();
++    for (const [name, step] of [
++      ["PreonboardingSplash", () => lazy.PreonboardingSplash.maybeShowStartupSplash()],
++      ["BrowserUsageTelemetry", () => lazy.BrowserUsageTelemetry.init()],
++      ["SearchSERPTelemetry", () => lazy.SearchSERPTelemetry.init()],
++      ["Interactions", () => lazy.Interactions.init()],
++      ["PageDataService", () => lazy.PageDataService.init()],
++    ]) {
++      try {
++        step();
++      } catch (ex) {
++        console.error(`Folio: ${name} failed at startup:`, ex);
++      }
++    }
+ 
+     let signingRequired;
+     if (AppConstants.MOZ_REQUIRE_SIGNING) {

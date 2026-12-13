@@ -467,11 +467,26 @@ async function renderSearch(box) {
   if (!SearchService) { note("Search engines aren't available in this build."); return; }
   let engines = [], current = null;
   try {
+    // First run (2026-12-13, Windows retest): the tour used to highlight whatever the search service's own default was
+    // (Google once the old policy default was gone), and if you kept it and pressed Next nothing recorded a choice, so
+    // Folio's first-run step later switched to Brave. Now the tour makes Brave the REAL default (and first in the list)
+    // the moment it shows, so the highlighted tile, the default and the engine list always agree; a click changes it.
+    await SearchService.init();
+    if (!Services.prefs.getBoolPref("folio.search.startSet", false)) {
+      const brave = SearchService.getEngineByName("Brave Search");
+      if (brave) {
+        await SearchService.setDefault(brave, SearchService.CHANGE_REASON.USER);
+        try { await SearchService.moveEngine(brave, 0); } catch (e) {}
+      }
+      Services.prefs.setBoolPref("folio.search.startSet", true);
+    }
     engines = await SearchService.getVisibleEngines();
     current = await SearchService.getDefault();
   } catch (e) { note("Couldn't load search engines: " + e.message); return; }
   const list = engines
-    .filter(e => !/wikipedia|ebay/i.test(e.name))
+    // Qwant left out of the tour (2026-12-14): it answered "temporarily unavailable (HTTP 403)" on Sammy's connection even
+    // with a stock Firefox identity, and a first choice that errors looks broken. Still selectable in Settings.
+    .filter(e => !/wikipedia|ebay|qwant/i.test(e.name))
     .sort((a, b) => engineInfo(a.name).rank - engineInfo(b.name).rank || a.name.localeCompare(b.name));
   for (const engine of list) {
     const info = engineInfo(engine.name);

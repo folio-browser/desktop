@@ -1,6 +1,6 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2240 @@
+@@ -1791,3 +1791,2267 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1133,6 +1133,11 @@
 +  height: 28px; align-items: center;
 +}
 +:root:not([folio-tiling])[folio-sidebar-toolbar] #nav-bar > #nav-bar-customization-target { flex: 1 1 100% !important; }
++/* 2026-12-14: xul.css's [flex="1"] { flex: 1 1 0% !important } is a USER-AGENT !important rule, which beats this author
++   !important, so the basis stayed 0%: the toolbar row shared the window-button line at 0 px width, the address bar was
++   1 px wide and the top of the sidebar was an empty block on every floating desktop (Windows, GNOME, KDE). min-width is
++   not set by xul.css, so a full-row min-width forces the toolbar onto its own line under the window buttons. */
++:root:not([folio-tiling])[folio-sidebar-toolbar] #nav-bar > #nav-bar-customization-target { min-width: 100% !important; }
 +/* Firefox shows window buttons only in the "first visible toolbar" and thinks its (Folio-hidden) tab strip is that one,
 +   so in the Horizontal and Compact layouts they never appeared. On floating desktops: always in the nav bar. */
 +:root:not([folio-tiling]) #nav-bar > .titlebar-buttonbox-container { display: flex !important; }
@@ -2241,3 +2246,25 @@
 +  color: var(--folio-text, #f2f0f6); font-size: 13px;
 +}
 +#folio-downloads-popup-view .folio-view-list { max-height: 260px; }
++
++/* Island on floating desktops: the window bar at the top of the sidebar (folio-drag.js islandWinbar). The bar is a title
++   bar (drag to move, double-click to maximize on Windows); its buttons are not. */
++#folio-winbar {
++  flex: 0 0 auto; height: 34px; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 8px;
++  -moz-window-dragging: drag !important;
++}
++.folio-winbar-button {
++  -moz-window-dragging: no-drag !important; appearance: none !important; width: 30px; height: 26px; min-width: 0; margin: 0 !important;
++  padding: 0 !important; border: none; border-radius: 8px; background: transparent; justify-content: center; align-items: center;
++  color: var(--toolbar-color, currentColor); opacity: 0.8;
++}
++.folio-winbar-button > .toolbarbutton-icon {
++  width: 12px !important; height: 12px !important; padding: 0 !important; margin: 0 !important;
++  list-style-image: none !important; background-color: currentColor; mask: var(--folio-winbar-icon) center / 12px no-repeat;
++}
++.folio-winbar-button > .toolbarbutton-text { display: none; }
++.folio-winbar-button:hover { background-color: rgb(var(--folio-ink, 255 255 255) / 0.12); opacity: 1; }
++.folio-winbar-close:hover { background-color: #c42b1c; color: white; }
++.folio-winbar-min { --folio-winbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2'%3E%3Cpath d='M1.5 6h9'/%3E%3C/svg%3E"); }
++.folio-winbar-max { --folio-winbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2'%3E%3Crect x='1.5' y='1.5' width='9' height='9' rx='1'/%3E%3C/svg%3E"); }
++.folio-winbar-close { --folio-winbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2'%3E%3Cpath d='M2 2l8 8M10 2l-8 8'/%3E%3C/svg%3E"); }

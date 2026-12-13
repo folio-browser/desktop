@@ -81,6 +81,7 @@
     clearTimeout(islandTimer);
     root.removeAttribute("folio-island-awake");
     root.removeAttribute("folio-island-peek");
+    islandWinbar(on && !tilingDesktop());
     if (!on) { root.style.removeProperty("--folio-island-cx"); islandEdge?.remove(); islandEdge = null; return; }
     if (!islandEdge) {
       islandEdge = document.createXULElement("box");
@@ -103,6 +104,40 @@
     place();
     window.folioIslandPlace = place;
   }
+  // Island on a floating desktop (Windows, GNOME, KDE; 2026-12-14 Windows test): the window buttons live in the top bar,
+  // which Island turns into a hidden pill, and on Windows the sidebar is not a drag area (it must keep right-click and
+  // double-click). So the window could not be moved, minimized or closed with the mouse. A slim bar at the top of the
+  // sidebar fixes both: drag it to move the window (double-click maximizes, like any title bar), plus its own buttons.
+  // Tiling window managers (folio-tiling) manage windows themselves and keep the clean look.
+  // Same test as folio-window.js (which may run after this), read directly so the order doesn't matter.
+  function tilingDesktop() {
+    const env = Services.env;
+    const desk = `${env.get("XDG_CURRENT_DESKTOP")}:${env.get("XDG_SESSION_DESKTOP")}:${env.get("DESKTOP_SESSION")}`;
+    return ["HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "I3SOCK", "NIRI_SOCKET"].some(v => env.exists(v)) ||
+      /hyprland|sway|i3|river|niri|bspwm|dwm|qtile|awesome|xmonad|herbstluft|leftwm|spectrwm/i.test(desk);
+  }
+  function islandWinbar(on) {
+    let bar = document.getElementById("folio-winbar");
+    if (!on) { bar?.remove(); return; }
+    const side = document.getElementById("folio-sidebar");
+    if (bar || !side) return;
+    bar = document.createXULElement("hbox");
+    bar.id = "folio-winbar";
+    const mk = (cls, title, act) => {
+      const b = document.createXULElement("toolbarbutton");
+      b.className = "folio-winbar-button " + cls;
+      b.setAttribute("tooltiptext", title);
+      b.addEventListener("command", act);
+      return b;
+    };
+    bar.append(
+      mk("folio-winbar-min", "Minimize", () => window.minimize()),
+      mk("folio-winbar-max", "Maximize", () => (window.windowState === window.STATE_MAXIMIZED ? window.restore() : window.maximize())),
+      mk("folio-winbar-close", "Close", () => window.close()),
+    );
+    side.prepend(bar);
+  }
+
   // A short wake-up after a tab switch or navigation, so the pill shows where you are, then shrinks again.
   function islandWake() {
     const root = document.documentElement;
