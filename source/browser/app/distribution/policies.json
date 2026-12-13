@@ -57,8 +57,7 @@
           "Method": "GET",
           "Alias": "gnoai"
         }
-      ],
-      "Default": "Brave Search"
+      ]
     },
     "DisableFirefoxStudies": true,
     "NoDefaultBookmarks": true,

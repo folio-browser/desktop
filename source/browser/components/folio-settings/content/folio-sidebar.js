@@ -1979,6 +1979,24 @@ var FolioSidebar = {
     "Ecosia": "chrome://browser/content/folio-welcome/engines/ecosia.svg",
     "Qwant": "chrome://browser/content/folio-welcome/engines/qwant.svg",
   },
+  async ensureStartEngine() {
+    const P = Services.prefs;
+    if (P.getBoolPref("folio.search.startSet", false)) return;
+    // Old profiles: the policy already applied Brave once and stored it (or the user has since picked another).
+    if (P.prefHasUserValue("browser.policies.runOncePerModification.setDefaultSearchEngine")) {
+      P.setBoolPref("folio.search.startSet", true);
+      return;
+    }
+    try {
+      const S = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
+      await S.init();
+      if (P.getBoolPref("folio.search.startSet", false)) return; // the tour picked while we waited
+      const brave = S.getEngineByName("Brave Search");
+      if (brave) await S.setDefault(brave, S.CHANGE_REASON.USER);
+      P.setBoolPref("folio.search.startSet", true);
+    } catch (e) {}
+  },
+
   async ensureBraveIcon() {
     // The engine store caches each engine's icon (including "no icon") until the engine changes, and the
     // idle switcher reads it once at startup. So after the icons are in place, drop the cache and refresh the
@@ -2343,6 +2361,11 @@ var FolioSidebar = {
     // The welcome tour's Brave Search choice: the policy's icon never reaches the search service, so the
     // address bar showed a generic magnifier. Give the engine the icon we ship, once it has none.
     this.ensureBraveIcon();
+    // Brave Search as the starting default (2026-12-13). It used to be policies.json "Default", which the search
+    // service treats as the app default and which raced the welcome tour on first start: on Windows the tour's
+    // pick was lost and searches still went to Brave. Now Folio sets Brave ONCE for a brand-new profile, as a normal
+    // choice, and never again. Profiles that got Brave from the old policy are left alone (their choice is stored).
+    this.ensureStartEngine();
     // Firefox's own close paths (Ctrl+W, the File menu, tabs closed by removeTab) would close the window
     // when the last real tab goes. Route that case through the placeholder, so Folio stays open with its
     // Essentials and the empty state, whatever the close came from.

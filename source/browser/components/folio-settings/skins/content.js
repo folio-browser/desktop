@@ -132,7 +132,11 @@ function coverUnder() {
     {
       const probe = document.elementsFromPoint(cr.left + cr.width * 0.5, cr.top + cr.height * 0.5).find(real);
       for (let e = probe; e && e !== document.body; e = e.parentElement) {
-        if (e.getBoundingClientRect().width > cr.width * 1.5) { if (!e.contains(col)) return; break; }
+        // Only a real overlay counts (a dialog or a fixed layer). WhatsApp's Channels/Communities views are ordinary panels
+        // as wide as the list + chat side; treating them as a viewer made this give up and both lists showed (2026-12-12).
+        const cs = getComputedStyle(e);
+        const overlay = e.getAttribute("role") === "dialog" || e.getAttribute("aria-modal") === "true" || cs.position === "fixed";
+        if (overlay && e.getBoundingClientRect().width > cr.width * 1.5) { if (!e.contains(col)) return; break; }
       }
     }
     // Two regions: the chat-list column, and the chat side right of it (photo editor, Message info, Contact/Group info,

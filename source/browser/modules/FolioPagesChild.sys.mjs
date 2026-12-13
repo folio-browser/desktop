@@ -13,6 +13,7 @@ export class FolioPagesChild extends JSWindowActorChild {
   #sheet = null;      // { uri }
   #dr = null;         // sandbox
   #wa = null;         // { sb, listener }
+  #amo = null;        // MutationObserver relabelling "Add to Firefox" on addons.mozilla.org
 
   handleEvent(event) {
     if (event.type === "DOMDocElementInserted") this.#init();
@@ -20,11 +21,14 @@ export class FolioPagesChild extends JSWindowActorChild {
   receiveMessage(msg) {
     if (msg.name === "Pages:Changed") this.#init();
   }
-  didDestroy() { this.#clear(true); }
+  didDestroy() { this.#clear(true); try { this.#amo?.disconnect(); } catch (e) {} this.#amo = null; }
 
   async #init() {
     const win = this.contentWindow;
     if (!win || !win.document) return;
+    // addons.mozilla.org says "Add to Firefox" on its install buttons. Folio is the browser installing it, so the button
+    // says "Add to Folio" (Sammy, 2026-12-13). Only the button labels change; the page and the install itself are untouched.
+    if (win.location.hostname === "addons.mozilla.org" && win === win.top) this.#amoLabels(win);
     const token = ++this.#token;
     let res;
     try { res = await this.sendQuery("Pages:Init", { href: win.location.href }); } catch (e) { return; }
@@ -37,6 +41,31 @@ export class FolioPagesChild extends JSWindowActorChild {
     if (win.matchMedia("(prefers-color-scheme: light)").matches) return;
     if (res.mode === "css") this.#sheetFrom("data:text/css;charset=utf-8," + encodeURIComponent(res.css.replace(/@import[^;]+;/g, "")));
     else if (res.mode === "dr") this.#runDr(res.roles);
+  }
+
+  #amoLabels(win) {
+    if (this.#amo) return;
+    const fix = (root) => {
+      const it = win.document.createTreeWalker(root, win.NodeFilter.SHOW_TEXT);
+      for (let n = it.nextNode(); n; n = it.nextNode()) {
+        if (/\b(?:to|from) Firefox\b/.test(n.data) && n.parentElement?.closest("button, a, [role=button]")) {
+          n.data = n.data.replace(/\b(to|from) Firefox\b/g, "$1 Folio");
+        }
+      }
+    };
+    const start = () => {
+      if (!win.document.documentElement) return;
+      fix(win.document.documentElement);
+      const mo = new win.MutationObserver(list => {
+        for (const m of list) {
+          if (m.type === "characterData") { if (m.target.parentNode) fix(m.target.parentNode); }
+          else for (const n of m.addedNodes) fix(n.nodeType === 3 ? n.parentNode || n : n);
+        }
+      });
+      mo.observe(win.document.documentElement, { childList: true, subtree: true, characterData: true });
+      this.#amo = mo;
+    };
+    start();
   }
 
   #sheetFrom(uri) {

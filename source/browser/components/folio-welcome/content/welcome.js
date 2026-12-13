@@ -489,6 +489,8 @@ async function renderSearch(box) {
       onPick: async () => {
         note(info.note);
         chosen.search = { name: engine.name.replace(/ Search$/, ""), logo };
+        // Mark the start engine as done first, so Folio's first-run Brave default can never overwrite this pick.
+        Services.prefs.setBoolPref("folio.search.startSet", true);
         try { await SearchService.setDefault(engine, SearchService.CHANGE_REASON.USER); }
         catch (e) { note("Couldn't switch to " + engine.name + "."); }
       },

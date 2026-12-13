@@ -75,9 +75,15 @@
       .sx-kp-infobox-wrap
       .sx-infobox
       tr:not(.sx-heading-row)
-      > *,
-    .w-gl {
+      > * {
       background: @base !important;
+    }
+
+    /* Folio (2026-12-13, Windows test screenshot 09): the results column was the only solid block on an otherwise
+       see-through page (Folio clears the page background to show the wallpaper), so it looked like an opaque box.
+       It takes whatever is behind it now: the wallpaper with see-through on, the page's own @base with it off. */
+    .w-gl {
+      background: transparent !important;
     }
 
     .wp-qi-sb__result {
