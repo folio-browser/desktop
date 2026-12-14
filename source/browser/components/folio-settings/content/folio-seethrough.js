@@ -52,7 +52,10 @@
     // the work) and the page area adds nothing on top. Dark defaults 8% / 10%. Light needs a frost for dark text over a dark wallpaper: 16% / 24% (no lower).
     // Windows (2026-12-14, real Windows 11 runner): its acrylic is a LIGHT frost on a light desktop and websites are dark
     // under the glass, so with 15% / 0% tint YouTube's dark-mode text sat pale on near-white. A dark floor keeps it readable.
-    const winFloor = AppConstants.platform === "win" && !light;
+    // 2026-12-14 (Sammy, after a Windows user said "I got the transparency but not as much as yours"): no floor. Windows uses
+    // the user's sliders exactly like Linux (default 15% / 15%). See-through stays OFF by default on Windows (firefox.js),
+    // so only people who turn it on get the glass, and the opacity sliders are right there under the switch.
+    const winFloor = false;
     const sidebar = clamp(Math.max(clamp(getInt("sidebar", 15), 0, 95) / 100, light ? 0.16 : winFloor ? 0.55 : 0), 0, light ? 0.3 : 0.95);
     const page = clamp(Math.max(clamp(getInt("page", 15), 0, 100) / 100, light ? 0.24 : winFloor ? 0.72 : 0), 0, light ? 0.34 : 1);
     // Layer maths: total = s + c * (1 - s)  =>  c = (total - s) / (1 - s)

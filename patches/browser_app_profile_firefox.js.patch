@@ -1,6 +1,17 @@
 --- a/browser/app/profile/firefox.js
 +++ b/browser/app/profile/firefox.js
-@@ -338,8 +338,8 @@
+@@ -323,7 +323,9 @@
+ // - "animated": Display an animated image.
+ pref("browser.shell.displayKitImageBehindSetDefaultBrowserButton", "off");
+ 
+-pref("browser.shell.customIcon.enabled", true);
++// Folio (2026-12-14): off. The picker offers Firefox logos (Retro 2004/2017, Pride...) that a Windows user reported as a bug;
++// Folio has no icon variants yet.
++pref("browser.shell.customIcon.enabled", false);
+ 
+ // After a failed UserChoice attempt, show the OS "Open with" picker via the
+ // undocumented IOpenWithLauncher API so the user can pick Firefox themselves.
+@@ -338,8 +340,8 @@
  // 0 = blank, 1 = home (browser.startup.homepage), 2 = last visited page, 3 = resume previous browser session
  // The behavior of option 3 is detailed at: http://wiki.mozilla.org/Session_Restore
  pref("browser.startup.page",                1);
@@ -11,7 +22,7 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3941,319 @@
+@@ -3941,3 +3943,319 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif

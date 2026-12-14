@@ -58,7 +58,18 @@
 +# uBlock Origin replaced by FolioBlocker.sys.mjs on 2026-11-27.
 --- a/browser/app/profile/firefox.js
 +++ b/browser/app/profile/firefox.js
-@@ -338,8 +338,8 @@
+@@ -323,7 +323,9 @@
+ // - "animated": Display an animated image.
+ pref("browser.shell.displayKitImageBehindSetDefaultBrowserButton", "off");
+ 
+-pref("browser.shell.customIcon.enabled", true);
++// Folio (2026-12-14): off. The picker offers Firefox logos (Retro 2004/2017, Pride...) that a Windows user reported as a bug;
++// Folio has no icon variants yet.
++pref("browser.shell.customIcon.enabled", false);
+ 
+ // After a failed UserChoice attempt, show the OS "Open with" picker via the
+ // undocumented IOpenWithLauncher API so the user can pick Firefox themselves.
+@@ -338,8 +340,8 @@
  // 0 = blank, 1 = home (browser.startup.homepage), 2 = last visited page, 3 = resume previous browser session
  // The behavior of option 3 is detailed at: http://wiki.mozilla.org/Session_Restore
  pref("browser.startup.page",                1);
@@ -69,7 +80,7 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3941,319 @@
+@@ -3941,3 +3943,319 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -1216,7 +1227,7 @@
 +imply_option("MOZ_APP_UA_NAME", "Firefox")
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2272 @@
+@@ -1791,3 +1791,2304 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1756,6 +1767,16 @@
 +}
 +.folio-space-add:hover { background: var(--folio-surface); color: var(--folio-text); }
 +#folio-spaces .folio-space-input { width: 100px; }
++/* Space rename field (2026-12-14, a user with a narrow sidebar: the box sat on top of the menu button). It now shrinks to
++   the room the bottom row has, never pushes past its neighbours, and in the icons-only sidebar it floats beside the rail. */
++/* It floats just above the spaces row, centered on it, so it never covers the menu/settings buttons or leaves the
++   sidebar, whatever the layout, side or width. */
++:root #folio-sidebar #folio-sidebar-bottom > #folio-spaces { position: relative !important; }
++#folio-spaces .folio-space-input { box-sizing: border-box !important; position: absolute !important; bottom: calc(100% + 8px); left: 50%;
++  transform: translateX(-50%); width: min(160px, calc(var(--folio-sidebar-width, 230px) - 24px)) !important; max-width: none !important;
++  z-index: 30; padding: 5px 9px !important; font-size: 13px !important; background: var(--folio-sidebar-bg, #1d1d22) !important;
++  border: 1px solid var(--folio-accent, #7c8cff) !important; border-radius: 8px !important; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
++:root[folio-sidebar-icons] #folio-spaces .folio-space-input { left: 0; transform: none; width: 160px !important; }
 +
 +/* Create a Space: fills the sidebar. */
 +.folio-create { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 18px 4px 4px; box-sizing: border-box; color: var(--folio-text); }
@@ -2989,6 +3010,22 @@
 +:root:not([folio-sidebar-toolbar]) #nav-bar-customization-target > #stop-reload-button { order: -7; margin-inline-end: 6px; }
 +:root:not([folio-sidebar-toolbar]) #nav-bar-customization-target > #urlbar-container { order: 0; }
 +:root:not([folio-sidebar-toolbar]) #nav-bar-customization-target > :not(#sidebar-button, #back-button, #forward-button, #stop-reload-button, #urlbar-container, #vertical-spacer) { order: 5; }
++/* Centered address bar (2026-12-14, a Windows user: "the address bar isn't centered"). It used to stretch from reload to
++   the right-hand buttons with both springs after it. Now the first spring sits before it, both springs share the free
++   space equally and the bar stops at 760 px, so it sits in the middle like Zen's / Arc's. */
++:root:not([folio-sidebar-toolbar]) #nav-bar-customization-target > #customizableui-special-spring1 { order: -1; }
++:root:not([folio-sidebar-toolbar]) #nav-bar-customization-target > #customizableui-special-spring2 { order: 4; }
++:root:not([folio-sidebar-toolbar]) #nav-bar-customization-target > toolbarspring { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; }
++:root:not([folio-sidebar-toolbar]):not([folio-island]) #nav-bar { position: relative; }
++/* True center (Windows run 2026-12-14: 71 px left of center, the min/max/close buttons widen the right side only).
++   The bar is centered on the whole top bar, out of the row's flow; the springs keep the buttons at the two ends. */
++:root:not([folio-sidebar-toolbar]):not([folio-island]) #nav-bar-customization-target > #urlbar-container {
++  position: absolute !important; left: 50%; transform: translateX(-50%);
++  width: min(760px, calc(100% - 2 * 300px)) !important; max-width: none !important; min-width: 280px !important; flex: none !important;
++}
++/* Firefox's own downloads button appears after the first download, next to Folio's: two identical icons in the bar
++   (same report). Folio's button (#folio-side-downloads) opens the same downloads panel, so Firefox's stays hidden. */
++#downloads-button { display: none !important; }
 +
 +/* See-through + wallpaper (2026-11-26, Sammy: "see-through only works on the left sidebar, not on the right or the top bar").
 +   The top bar painted the wallpaper over itself (a later, more specific rule than the see-through one), so it stayed solid.
@@ -3365,21 +3402,27 @@
 +:root[folio-island] #navigator-toolbox {
 +  position: fixed !important;
 +  top: 10px;
-+  left: calc(var(--folio-island-cx, 50vw) - var(--folio-island-w) / 2);
++  /* 2026-12-14 (Windows user: "the island animation is a bit weird, delayed"): centered with a transform instead of an
++     animated left, and hidden with translate instead of top, so position + show/hide run on the compositor. Only the
++     width still animates. */
++  left: var(--folio-island-cx, 50vw);
++  transform: translate(-50%, 0);
 +  width: var(--folio-island-w);
++  will-change: transform, width, opacity;
 +  z-index: 20;
 +  background: transparent !important;
 +  border: none !important;
 +  overflow: visible !important; /* Firefox clips the toolbox: that cut the pill's shadow to a box */
-+  transition: left 240ms cubic-bezier(0.2, 0, 0, 1), width 240ms cubic-bezier(0.2, 0, 0, 1), top 260ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms ease;
++  transition: width 220ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease;
 +}
 +/* Idle = gone. It slides up and fades out; an invisible strip at the top centre brings it back. */
 +:root[folio-island]:not([folio-island-awake], [folio-island-peek]):not(:has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) #navigator-toolbox {
-+  top: -80px; opacity: 0; pointer-events: none;
++  transform: translate(-50%, -90px); opacity: 0; pointer-events: none;
 +}
 +#folio-island-edge { display: none; }
 +:root[folio-island] #folio-island-edge {
-+  display: block; position: fixed; top: 0; left: calc(var(--folio-island-cx, 50vw) - 190px); width: 380px; height: 8px; z-index: 19;
++  /* Wider + taller trigger (2026-12-14): the old 380 x 8 px strip was easy to miss, so the pill seemed slow to come back. */
++  display: block; position: fixed; top: 0; left: calc(var(--folio-island-cx, 50vw) - 360px); width: 720px; height: 14px; z-index: 19;
 +}
 +:root[folio-island] #nav-bar {
 +  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 82%, transparent) !important;

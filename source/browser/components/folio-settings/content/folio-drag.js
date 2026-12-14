@@ -71,7 +71,7 @@
     const root = document.documentElement;
     clearTimeout(islandPeekTimer);
     if (on) root.setAttribute("folio-island-peek", "");
-    else islandPeekTimer = setTimeout(() => root.removeAttribute("folio-island-peek"), 450);
+    else islandPeekTimer = setTimeout(() => root.removeAttribute("folio-island-peek"), 300);
   }
   function applyIsland() {
     const root = document.documentElement;
@@ -144,7 +144,7 @@
     if (!root.hasAttribute("folio-island")) return;
     root.setAttribute("folio-island-awake", "");
     clearTimeout(islandTimer);
-    islandTimer = setTimeout(() => root.removeAttribute("folio-island-awake"), 2200);
+    islandTimer = setTimeout(() => root.removeAttribute("folio-island-awake"), 1200); // was 2200: felt like a delayed reaction (2026-12-14)
   }
 
   // ---- Toolbar in the sidebar (like Zen and Vivaldi) ----------------------------------
