@@ -50,8 +50,11 @@
     const light = root.hasAttribute("folio-light");
     // Measured against Zen + the Transparent Zen mod on the same compositor: its chrome has almost no tint (the blur does
     // the work) and the page area adds nothing on top. Dark defaults 8% / 10%. Light needs a frost for dark text over a dark wallpaper: 16% / 24% (no lower).
-    const sidebar = clamp(Math.max(clamp(getInt("sidebar", 15), 0, 95) / 100, light ? 0.16 : 0), 0, light ? 0.3 : 0.95);
-    const page = clamp(Math.max(clamp(getInt("page", 15), 0, 100) / 100, light ? 0.24 : 0), 0, light ? 0.34 : 1);
+    // Windows (2026-12-14, real Windows 11 runner): its acrylic is a LIGHT frost on a light desktop and websites are dark
+    // under the glass, so with 15% / 0% tint YouTube's dark-mode text sat pale on near-white. A dark floor keeps it readable.
+    const winFloor = AppConstants.platform === "win" && !light;
+    const sidebar = clamp(Math.max(clamp(getInt("sidebar", 15), 0, 95) / 100, light ? 0.16 : winFloor ? 0.55 : 0), 0, light ? 0.3 : 0.95);
+    const page = clamp(Math.max(clamp(getInt("page", 15), 0, 100) / 100, light ? 0.24 : winFloor ? 0.72 : 0), 0, light ? 0.34 : 1);
     // Layer maths: total = s + c * (1 - s)  =>  c = (total - s) / (1 - s)
     const card = sidebar >= 1 ? 0 : clamp((Math.max(page, sidebar) - sidebar) / (1 - sidebar), 0, 1);
     root.toggleAttribute("folio-seethrough", on);

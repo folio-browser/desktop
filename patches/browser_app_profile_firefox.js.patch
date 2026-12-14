@@ -11,7 +11,7 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3941,312 @@
+@@ -3941,3 +3941,319 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -123,7 +123,14 @@
 +// Folio: See-through window (Zen-style). ON by default with Sammy's tuned look (2026-11-28: "every user sees it perfect
 +// immediately"). folio-seethrough.js turns it off by itself where the OS cannot blur behind the window (Windows with
 +// "Transparency effects" off, or older than Windows 11), so nobody gets a broken half-transparent window.
++// Windows starts solid (2026-12-14, measured on a real Windows 11 runner): Windows' acrylic glass is LIGHT on a light
++// desktop, while websites are switched to dark under the glass, so YouTube & co. showed pale text on a light frost.
++// Solid looks right on every desktop; see-through stays one switch away in Settings (with a dark floor, folio-seethrough.js).
++#ifdef XP_WIN
++pref("folio.seethrough", false);
++#else
 +pref("folio.seethrough", true);
++#endif
 +pref("folio.seethrough.active", false);  // effective state, set by folio-seethrough.js (switch AND the OS can blur)
 +pref("folio.seethrough.sidebar", 15);  // window tint opacity, percent
 +pref("folio.seethrough.page", 15);     // page card total opacity, percent (never below the sidebar's)

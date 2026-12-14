@@ -1,6 +1,6 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2267 @@
+@@ -1791,3 +1791,2272 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1414,7 +1414,12 @@
 +   either event. So on Windows the sidebar is NOT a drag area: double-click opens a tab, right-click opens the menus.
 +   The window is still movable by the slim strip along the sidebar's very top (its own 8px padding, nothing sits there). */
 +@media (-moz-platform: windows) {
-+  #folio-sidebar, #folio-sidebar-tabs { -moz-window-dragging: no-drag; }
++  /* 2026-12-14, measured on a real Windows 11 runner (folio-wintest dragexp.py): a drag region INSIDE a no-drag sidebar never
++     moves the window (the window-button row, the toolbar gaps and Island's #folio-winbar all failed); with the sidebar itself
++     draggable they all work. So the sidebar is a drag area again and only the TAB LIST stays no-drag, which is where Folio's
++     right-click menus and double-click-for-a-new-tab live (the 2026-12-11 reason for no-drag). */
++  #folio-sidebar { -moz-window-dragging: drag; }
++  #folio-sidebar-tabs { -moz-window-dragging: no-drag; }
 +  #folio-sidebar::before {
 +    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 8px; z-index: 5;
 +    -moz-window-dragging: drag;
