@@ -1,0 +1,11 @@
+--- a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
++++ b/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
+@@ -144,6 +144,8 @@
+     l10nCommands: ["quickactions-cmd-firefoxview"],
+     icon: "chrome://browser/skin/firefox-view.svg",
+     label: "quickactions-firefoxview",
++    // Folio (2026-12-15, hunter B): Firefox View is turned off in Folio; this action still offered it, Firefox-branded.
++    isUnsupported: () => true,
+     onPick: (_queryContext, controller) => {
+       controller.browserWindow.FirefoxViewHandler.openTab();
+     },

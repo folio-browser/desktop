@@ -1,0 +1,20 @@
+--- a/browser/components/preferences/config/account-sync.mjs
++++ b/browser/components/preferences/config/account-sync.mjs
+@@ -854,7 +854,7 @@
+         id: "fxaAccountDisabled",
+         control: "moz-fieldset",
+         l10nId: "account-disabled-group",
+-        iconSrc: "chrome://browser/skin/preferences/mozilla-logo.svg",
++        iconSrc: "chrome://browser/skin/fxa/avatar-empty.svg", // Folio 2026-12-15: no Mozilla "m" logo on the Account card
+         supportPage: "managed-browser-firefox",
+         headingLevel: 2,
+       },
+@@ -864,7 +864,7 @@
+     inProgress: true,
+     l10nId: "account-group-label2",
+     headingLevel: 2,
+-    iconSrc: "chrome://browser/skin/preferences/mozilla-logo.svg",
++    iconSrc: "chrome://browser/skin/fxa/avatar-empty.svg", // Folio 2026-12-15: no Mozilla "m" logo on the Account card
+     hidden: !accountsEnabled,
+     items: [
+       {

@@ -268,11 +268,48 @@ const FolioTheme = {
       if (sig !== this._desktopSig) this.apply();
     };
     this._desktopWatch = setInterval(() => { if (document.hasFocus()) check(); }, 15000);
+    // Instant follow (2026-12-15, Sammy said yes): once a second, a check that spawns nothing: awww/swww's per-monitor state
+    // files (a few bytes naming the current image) or the timestamp of Windows' wallpaper copy. Only when that changes does
+    // the full lookup + recolor run, focused or not, so switching wallpapers recolors Folio within about a second.
+    this._quickWatch = setInterval(async () => {
+      if (this._quickBusy || !Services.prefs.getBoolPref("folio.seethrough.active", false) && !document.documentElement.hasAttribute("folio-seethrough-fake")) return;
+      this._quickBusy = true;
+      try {
+        const sig = await this.quickDesktopSig();
+        if (sig && this._quickSig !== undefined && sig !== this._quickSig) check();
+        if (sig) this._quickSig = sig;
+      } finally { this._quickBusy = false; }
+    }, 1000);
     window.addEventListener("focus", check);
     new MutationObserver((recs) => {
       if (recs.some(r => r.attributeName === "folio-seethrough-fake") || Services.prefs.getBoolPref("folio.seethrough.active", false)) this.apply();
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["folio-light", "folio-seethrough-fake"] });
-    window.addEventListener("unload", () => clearInterval(this._desktopWatch), { once: true });
+    window.addEventListener("unload", () => { clearInterval(this._desktopWatch); clearInterval(this._quickWatch); }, { once: true });
+  },
+  // A cheap fingerprint of "which wallpaper is on the desktop" (no process launched). "" = no cheap source here.
+  async quickDesktopSig() {
+    try {
+      if (AppConstants.platform === "win") {
+        const f = PathUtils.join(Services.dirsvc.get("AppData", Ci.nsIFile).path, "Microsoft", "Windows", "Themes", "TranscodedWallpaper");
+        return String((await IOUtils.stat(f)).lastModified);
+      }
+      if (AppConstants.platform !== "linux") return "";
+      const cache = PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".cache");
+      let out = "";
+      for (const d of ["awww", "swww"]) {
+        const base = PathUtils.join(cache, d);
+        if (!(await IOUtils.exists(base))) continue;
+        for (const ver of await IOUtils.getChildren(base)) {
+          for (const f of await IOUtils.getChildren(ver).catch(() => [])) {
+            const name = PathUtils.filename(f);
+            if (name.includes("__")) continue;                     // decoded image caches, not the state files
+            const st = await IOUtils.stat(f).catch(() => null);
+            if (st?.type === "regular" && st.size < 4096) out += name + "=" + await IOUtils.readUTF8(f).catch(() => "") + ";";
+          }
+        }
+      }
+      return out;
+    } catch (e) { return ""; }
   },
 
   // ---- Palette cache (2026-11-26 fix: orange flash at startup) ----

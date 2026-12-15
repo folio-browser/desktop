@@ -701,7 +701,7 @@ const nothingYet = (text) => () => { const c = el("div", "body"); c.append(el("d
 const PANES = [
   { id: "looks", name: "Look and Feel", icon: "look", blocks: [
     { head: "Quick settings", text: "The things people change most.", custom: quickCard, search: "quick settings appearance light dark mode theme colors sidebar right left icons only tabs clock time 12 24 hour new tab" },
-    { head: "Browser layout", text: "Where your tabs and the address bar sit.", special: "layout", search: "browser layout address bar sidebar top bottom" },
+    { head: "Browser layout", text: "Where your tabs and the address bar sit.", special: "layout", search: "browser layout address bar sidebar top bottom vertical horizontal compact island pill floating tabs" },
     { head: "Page size", text: "How big websites look. Bigger only for the sites you choose.", custom: zoomCard, search: "page size zoom scale text bigger smaller 125 percent" },
     { head: "Wallpaper theme", text: "Colors and a blurred sidebar, taken from an image.", custom: themeCard, search: "theme wallpaper colors accent blur" },
     { head: "Wallpaper glass", text: "How the sidebar looks over your wallpaper. Clearer shows more of the picture; Folio still keeps the text readable at 100%.", search: "wallpaper glass blur tint sidebar clear frosted opacity", rows: [
@@ -732,7 +732,7 @@ const PANES = [
         get: () => !prefs.getBoolPref("folio.sidebar.hidden", false),
         set: (on) => prefs.setBoolPref("folio.sidebar.hidden", !on) },
       prefSwitch("Scroll over the tabs to switch tabs", "folio.sidebar.wheelTabs", false, "scroll wheel switch tabs sidebar mouse"),
-      { kind: "range", label: "Width", search: "sidebar width", min: 200, max: 420, step: 10, unit: "px",
+      { kind: "range", label: "Width", search: "sidebar width", min: 180, max: 480, step: 10, unit: "px",
         get: () => prefs.getIntPref("folio.sidebar.width", 260),
         set: (v) => prefs.setIntPref("folio.sidebar.width", v) },
       { kind: "switch", label: "Show tool icons", search: "sidebar tool icons",
@@ -838,7 +838,7 @@ const PANES = [
       boolPref("Addresses", "extensions.formautofill.addresses.enabled", true, "autofill addresses"),
       boolPref("Payment cards", "extensions.formautofill.creditCards.enabled", true, "autofill cards payment"),
     ] },
-    { head: "Saved passwords", text: "See, edit or delete the passwords Folio saved.", rows: firefoxRows(["Passwords and autofill settings", "passwords"]), search: "passwords" },
+    { head: "Saved passwords", text: "See, edit or delete the passwords Folio saved.", rows: firefoxRows(["Passwords and autofill settings", "passwordsAutofill"]), search: "passwords" },
   ] },
   { id: "downloads", name: "Downloads", icon: "downloads", blocks: [
     { head: "Save files to", text: "Where downloads go.", custom: downloadFolderCard, search: "downloads folder save files" },
@@ -863,7 +863,7 @@ const PANES = [
       { sub: "Tab rows" },
       ...elementsIn("Tabs"),
     ] },
-    { head: "More browsing settings", text: "Scrolling, autoscroll, spell check and more.", rows: firefoxRows(["Tabs and browsing settings", "tabs-browsing"]), search: "browsing tabs" },
+    { head: "More browsing settings", text: "Scrolling, autoscroll, spell check and more.", rows: firefoxRows(["Tabs and browsing settings", "tabsBrowsing"]), search: "browsing tabs" },
   ] },
   { id: "access", name: "Accessibility", icon: "access", blocks: [
     { head: "Accessibility", text: "Text size, zoom and how pages are shown.", rows: firefoxRows(["Accessibility settings", "accessibility"]), search: "accessibility zoom text size" },
@@ -872,7 +872,7 @@ const PANES = [
     { head: "Languages", text: "The language Folio and websites use.", rows: firefoxRows(["Language settings", "languages"]), search: "languages translation" },
   ] },
   { id: "perms", name: "Permissions and data", icon: "perms", blocks: [
-    { head: "Permissions and data", text: "Camera, microphone, location and site data.", rows: firefoxRows(["Permissions and site data", "permissions-data"]), search: "permissions site data cookies" },
+    { head: "Permissions and data", text: "Camera, microphone, location and site data.", rows: firefoxRows(["Permissions and site data", "permissionsData"]), search: "permissions site data cookies" },
   ] },
   { id: "about", name: "About Folio", icon: "about", blocks: [
     { head: "About Folio", text: "Version and licenses.", custom: aboutCard, search: "about version firefox" },
@@ -1729,6 +1729,11 @@ function keysCard() {
       if (!clash) { K.resume(); K.set(r.id, c); finish(); return; }
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("keyup", onUp, true);
+      // While the "already uses it" prompt is up: shortcuts work again, and Escape cancels (2026-12-15, hunter B: Escape did
+      // nothing and every Folio shortcut stayed paused until a click).
+      K.resume();
+      escClash = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(); } };
+      document.addEventListener("keydown", escClash, true);
       cap.replaceChildren(comboEl(K.pretty(c)));
       msg.replaceChildren();
       const say = el("span", "keys-msg-text");
@@ -1747,9 +1752,11 @@ function keysCard() {
       msg.append(rep, no);
     };
     const onUp = (e) => { if (!done && !msg.firstChild) showHeld(e); };
+    let escClash = null;
     const finish = () => {
       if (done) return;
       done = true;
+      if (escClash) document.removeEventListener("keydown", escClash, true);
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", finish);

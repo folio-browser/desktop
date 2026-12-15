@@ -459,7 +459,7 @@
      // This is because when the DocShell loads an error page, the
 --- a/browser/base/content/browser-sets.inc.xhtml
 +++ b/browser/base/content/browser-sets.inc.xhtml
-@@ -189,6 +189,32 @@
+@@ -189,6 +189,34 @@
      <key id="key_openAddons" data-l10n-id="addons-shortcut-2" command="Tools:Addons" modifiers="accel,shift"/>
      <key id="openFileKb" data-l10n-id="file-open-shortcut" command="Browser:OpenFile"  modifiers="accel"/>
      <key id="key_savePage" data-l10n-id="save-page-shortcut" command="Browser:SavePage" modifiers="accel"/>
@@ -479,6 +479,8 @@
 +    <key id="key_folioSpace9" key="9" modifiers="alt" command="Folio:Space9" reserved="true"/>
 +    <key id="key_folioSpace10" key="0" modifiers="alt" command="Folio:Space10" reserved="true"/>
 +    <key id="key_folioNewSpace" command="Folio:NewSpace" reserved="true"/>
++    <!-- Folio command bar (Arc's command bar), 2026-12-15. Ctrl+K: Firefox's own Ctrl+K (separate search box) has no default in Folio. -->
++    <key id="key_folioCommandBar" key="K" modifiers="accel" command="Folio:CommandBar" reserved="true"/>
 +    <!-- Folio, from Zen: copy the page link (Ctrl+Shift+C), as Markdown (Ctrl+Alt+Shift+C), close all unpinned tabs, pin a tab, history -->
 +    <key id="key_folioCopyURL" key="C" modifiers="accel,shift" command="Folio:CopyURL" reserved="true"/>
 +    <key id="key_folioCopyURLMarkdown" key="C" modifiers="accel,alt,shift" command="Folio:CopyURLMarkdown" reserved="true"/>
@@ -492,7 +494,7 @@
      <key id="printKb" data-l10n-id="print-shortcut" command="cmd_print"  modifiers="accel"/>
      <key id="key_close" data-l10n-id="close-shortcut" command="cmd_close" modifiers="accel" reserved="true"/>
      <key id="key_closeWindow" data-l10n-id="close-shortcut" command="cmd_closeWindow" modifiers="accel,shift" reserved="true"/>
-@@ -382,11 +408,7 @@
+@@ -382,11 +410,7 @@
      <key id="key_duplicateTab" command="Browser:DuplicateTab"/>
      <key id="key_copyTabURL" command="Browser:CopyTabURL"/>
  
@@ -874,6 +876,26 @@
      "aiwindow",
      "asrouter",
      "attribution",
+--- a/browser/components/preferences/config/account-sync.mjs
++++ b/browser/components/preferences/config/account-sync.mjs
+@@ -854,7 +854,7 @@
+         id: "fxaAccountDisabled",
+         control: "moz-fieldset",
+         l10nId: "account-disabled-group",
+-        iconSrc: "chrome://browser/skin/preferences/mozilla-logo.svg",
++        iconSrc: "chrome://browser/skin/fxa/avatar-empty.svg", // Folio 2026-12-15: no Mozilla "m" logo on the Account card
+         supportPage: "managed-browser-firefox",
+         headingLevel: 2,
+       },
+@@ -864,7 +864,7 @@
+     inProgress: true,
+     l10nId: "account-group-label2",
+     headingLevel: 2,
+-    iconSrc: "chrome://browser/skin/preferences/mozilla-logo.svg",
++    iconSrc: "chrome://browser/skin/fxa/avatar-empty.svg", // Folio 2026-12-15: no Mozilla "m" logo on the Account card
+     hidden: !accountsEnabled,
+     items: [
+       {
 --- a/browser/components/preferences/preferences.js
 +++ b/browser/components/preferences/preferences.js
 @@ -1199,8 +1199,24 @@
@@ -991,6 +1013,17 @@
      if (element?.classList.contains("urlbarView-button-menu")) {
        this.view.openResultMenu(result, element);
        return;
+--- a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
++++ b/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
+@@ -144,6 +144,8 @@
+     l10nCommands: ["quickactions-cmd-firefoxview"],
+     icon: "chrome://browser/skin/firefox-view.svg",
+     label: "quickactions-firefoxview",
++    // Folio (2026-12-15, hunter B): Firefox View is turned off in Folio; this action still offered it, Firefox-branded.
++    isUnsupported: () => true,
+     onPick: (_queryContext, controller) => {
+       controller.browserWindow.FirefoxViewHandler.openTab();
+     },
 --- a/browser/components/urlbar/UrlbarProvidersManager.sys.mjs
 +++ b/browser/components/urlbar/UrlbarProvidersManager.sys.mjs
 @@ -95,6 +95,11 @@
@@ -1227,7 +1260,7 @@
 +imply_option("MOZ_APP_UA_NAME", "Firefox")
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2304 @@
+@@ -1791,3 +1791,2386 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1772,11 +1805,11 @@
 +/* It floats just above the spaces row, centered on it, so it never covers the menu/settings buttons or leaves the
 +   sidebar, whatever the layout, side or width. */
 +:root #folio-sidebar #folio-sidebar-bottom > #folio-spaces { position: relative !important; }
-+#folio-spaces .folio-space-input { box-sizing: border-box !important; position: absolute !important; bottom: calc(100% + 8px); left: 50%;
-+  transform: translateX(-50%); width: min(160px, calc(var(--folio-sidebar-width, 230px) - 24px)) !important; max-width: none !important;
++#folio-spaces .folio-space-input { box-sizing: border-box !important; position: absolute; bottom: calc(100% + 8px); left: 50%;
++  transform: translateX(-50%); width: min(160px, calc(var(--folio-sidebar-width, 230px) - 24px)); max-width: none !important; height: 30px;
 +  z-index: 30; padding: 5px 9px !important; font-size: 13px !important; background: var(--folio-sidebar-bg, #1d1d22) !important;
 +  border: 1px solid var(--folio-accent, #7c8cff) !important; border-radius: 8px !important; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-+:root[folio-sidebar-icons] #folio-spaces .folio-space-input { left: 0; transform: none; width: 160px !important; }
++/* Exact position and width are set by renameSpacePrompt (measured); these are only the fallback. */
 +
 +/* Create a Space: fills the sidebar. */
 +.folio-create { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 18px 4px 4px; box-sizing: border-box; color: var(--folio-text); }
@@ -3020,8 +3053,10 @@
 +/* True center (Windows run 2026-12-14: 71 px left of center, the min/max/close buttons widen the right side only).
 +   The bar is centered on the whole top bar, out of the row's flow; the springs keep the buttons at the two ends. */
 +:root:not([folio-sidebar-toolbar]):not([folio-island]) #nav-bar-customization-target > #urlbar-container {
-+  position: absolute !important; left: 50%; transform: translateX(-50%);
-+  width: min(760px, calc(100% - 2 * 300px)) !important; max-width: none !important; min-width: 280px !important; flex: none !important;
++  /* NO transform (2026-12-15, hunter B): anchor positioning ignores transforms here, so translateX(-50%) left the results
++     dropdown 380 px to the right. Plain arithmetic centers it and the dropdown follows. */
++  position: absolute !important; left: calc(50% - max(280px, min(760px, 100% - 600px)) / 2); transform: none !important;
++  width: max(280px, min(760px, 100% - 600px)) !important; max-width: none !important; min-width: 0 !important; flex: none !important;
 +}
 +/* Firefox's own downloads button appears after the first download, next to Folio's: two identical icons in the bar
 +   (same report). Folio's button (#folio-side-downloads) opens the same downloads panel, so Firefox's stays hidden. */
@@ -3393,11 +3428,12 @@
 +   Idle: a small pill (favicon + address). Wide while used: the address bar has focus or results, the pointer is on it,
 +   or for ~2 s after a tab switch / navigation (folio-island-awake, set in folio-drag.js). left + width animate together. */
 +:root[folio-island] {
-+  --folio-island-w: 300px;
++  --folio-island-w: min(300px, calc(var(--folio-island-pw, 100vw) - 24px));
 +  --folio-island-pad: 6px;
 +}
 +:root[folio-island]:is([folio-island-awake], [folio-island-peek], :has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) {
-+  --folio-island-w: min(640px, calc(100vw - 48px));
++  /* Never wider than the page area it floats over (2026-12-15, hunter C: at 700 px it ran off the window). */
++  --folio-island-w: min(640px, calc(var(--folio-island-pw, 100vw) - 24px));
 +}
 +:root[folio-island] #navigator-toolbox {
 +  position: fixed !important;
@@ -3405,19 +3441,20 @@
 +  /* 2026-12-14 (Windows user: "the island animation is a bit weird, delayed"): centered with a transform instead of an
 +     animated left, and hidden with translate instead of top, so position + show/hide run on the compositor. Only the
 +     width still animates. */
-+  left: var(--folio-island-cx, 50vw);
-+  transform: translate(-50%, 0);
++  /* Centered by left (NOT a translateX: the results dropdown is anchored and ignores transforms, 2026-12-15). Only the
++     hide uses a transform (translateY), and the dropdown can't be open while the pill is hidden. */
++  left: calc(var(--folio-island-cx, 50vw) - var(--folio-island-w) / 2);
 +  width: var(--folio-island-w);
-+  will-change: transform, width, opacity;
++  will-change: left, width, transform, opacity;
 +  z-index: 20;
 +  background: transparent !important;
 +  border: none !important;
 +  overflow: visible !important; /* Firefox clips the toolbox: that cut the pill's shadow to a box */
-+  transition: width 220ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease;
++  transition: left 220ms cubic-bezier(0.2, 0, 0, 1), width 220ms cubic-bezier(0.2, 0, 0, 1), transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 160ms ease;
 +}
 +/* Idle = gone. It slides up and fades out; an invisible strip at the top centre brings it back. */
 +:root[folio-island]:not([folio-island-awake], [folio-island-peek]):not(:has(#navigator-toolbox:hover, #urlbar[focused], #urlbar:focus-within, #urlbar[open])) #navigator-toolbox {
-+  transform: translate(-50%, -90px); opacity: 0; pointer-events: none;
++  transform: translateY(-90px); opacity: 0; pointer-events: none;
 +}
 +#folio-island-edge { display: none; }
 +:root[folio-island] #folio-island-edge {
@@ -3532,6 +3569,84 @@
 +.folio-winbar-min { --folio-winbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2'%3E%3Cpath d='M1.5 6h9'/%3E%3C/svg%3E"); }
 +.folio-winbar-max { --folio-winbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2'%3E%3Crect x='1.5' y='1.5' width='9' height='9' rx='1'/%3E%3C/svg%3E"); }
 +.folio-winbar-close { --folio-winbar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.2'%3E%3Cpath d='M2 2l8 8M10 2l-8 8'/%3E%3C/svg%3E"); }
++
++/* ---- 2026-12-14 night: menu updates section, update dot, "Folio has been updated" card, Island buttons ---- */
++.folio-menu-item.folio-menu-accent { color: var(--folio-accent, #8b7dfb); font-weight: 600; }
++.folio-menu-item.folio-menu-accent .folio-menu-icon { background-color: var(--folio-accent, #8b7dfb); }
++/* Firefox's update dot was its fixed blue: now the theme's accent, ringed with the bar color so it reads on any wallpaper. */
++#PanelUI-menu-button[badge-status] .toolbarbutton-badge {
++  background-color: var(--folio-accent, #8b7dfb) !important; box-shadow: 0 0 0 2px var(--folio-sidebar-bg, #17171b) !important;
++  min-width: 8px !important; min-height: 8px !important; border-radius: 99px !important;
++}
++#folio-side-menu { position: relative; }
++#folio-side-menu[folio-update]::after {
++  content: ""; position: absolute; top: 4px; inset-inline-end: 4px; width: 8px; height: 8px; border-radius: 99px;
++  background: var(--folio-accent, #8b7dfb); box-shadow: 0 0 0 2px var(--folio-sidebar-bg, #17171b);
++}
++/* Firefox's own Settings entry in its full menu: Folio's settings are about:folio (Folio's ≡ menu has them). */
++#appMenu-settings-button { display: none !important; }
++/* Island: the sidebar already carries the window buttons (#folio-winbar); the pill showed a second set. */
++:root[folio-island]:has(#folio-winbar) #nav-bar .titlebar-buttonbox-container { display: none !important; }
++
++.folio-whatsnew {
++  position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
++  background: rgb(0 0 0 / 0.42); animation: folio-wn-fade 200ms ease both;
++}
++.folio-whatsnew.closing { animation: folio-wn-fade 200ms ease reverse both; }
++.folio-whatsnew-card {
++  width: min(460px, calc(100vw - 48px)); max-height: calc(100vh - 80px); overflow: auto; padding: 28px 28px 22px;
++  border-radius: 20px; color: var(--folio-text, #eee);
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 92%, white);
++  box-shadow: 0 30px 80px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.08);
++  animation: folio-wn-rise 320ms cubic-bezier(0.2, 0, 0, 1) both;
++}
++.folio-whatsnew.closing .folio-whatsnew-card { animation: folio-wn-rise 200ms ease reverse both; }
++.folio-whatsnew-mark {
++  width: 44px; height: 44px; margin-bottom: 14px; background-color: var(--folio-accent, #8b7dfb);
++  mask: url("chrome://branding/content/folio-mark.svg") center / contain no-repeat;
++}
++.folio-whatsnew-title { font-size: 20px; font-weight: 700; }
++.folio-whatsnew-sub { margin-top: 4px; font-size: 13px; color: var(--folio-muted, #aaa); }
++.folio-whatsnew-list { margin: 16px 0 20px; padding-inline-start: 18px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.45; }
++.folio-whatsnew-list li::marker { color: var(--folio-accent, #8b7dfb); }
++.folio-whatsnew-ok { width: 100%; justify-content: center; }
++@keyframes folio-wn-fade { from { opacity: 0; } }
++@keyframes folio-wn-rise { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
++@media (prefers-reduced-motion: reduce) { .folio-whatsnew, .folio-whatsnew-card { animation: none !important; } }
++
++/* Spaces row with many spaces (2026-12-15, hunter A: 5+ spaces ran under the ≡ menu, "+" unclickable). The group may shrink,
++   the list scrolls sideways (wheel = sideways, see folio-sidebar.js), its buttons keep their size, "+" stays outside the
++   scroll and always visible. Centered while it fits ("safe center" falls back to start once it overflows). */
++#folio-sidebar-bottom > #folio-spaces { flex: 0 1 auto !important; min-width: 0 !important; max-width: calc(100% - 84px) !important; }
++/* Top bar / compact: the bottom row is a grid (settings | spaces | menu); the middle column takes what's left. */
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom { grid-template-columns: auto minmax(0, 1fr) auto !important; }
++:root:not([folio-sidebar-toolbar]):not([folio-sidebar-icons]) #folio-sidebar-bottom > #folio-spaces { max-width: 100% !important; justify-self: center; }
++#folio-sidebar-bottom > #folio-spaces .folio-spaces-list {
++  min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; justify-content: safe center; scroll-behavior: smooth;
++  mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent);
++}
++#folio-sidebar-bottom > #folio-spaces .folio-spaces-list > * { flex-shrink: 0; }
++:root[folio-sidebar-icons] #folio-sidebar-bottom > #folio-spaces { max-width: none !important; }
++:root[folio-sidebar-icons] #folio-sidebar-bottom > #folio-spaces .folio-spaces-list { overflow: visible; mask-image: none; }
++
++/* ---- Folio command bar (2026-12-15) ---- */
++.folio-cmd { position: fixed; inset: 0; z-index: 2147483001; display: grid; justify-items: center; align-items: start;
++  padding-top: 14vh; background: rgb(0 0 0 / 0.28); animation: folio-wn-fade 140ms ease both; }
++.folio-cmd.closing { animation: folio-wn-fade 140ms ease reverse both; }
++.folio-cmd-card { width: min(620px, calc(100vw - 48px)); border-radius: 16px; overflow: hidden;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white); color: var(--folio-text, #eee);
++  box-shadow: 0 28px 80px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.09);
++  animation: folio-cmd-in 200ms cubic-bezier(0.2, 0, 0, 1) both; }
++.folio-cmd-input { width: 100%; box-sizing: border-box; border: 0; outline: 0; background: transparent; color: inherit;
++  font: inherit; font-size: 17px; padding: 16px 18px; border-bottom: 1px solid rgb(var(--folio-ink, 255 255 255) / 0.08); }
++.folio-cmd-list { display: grid; padding: 6px; max-height: min(420px, 60vh); overflow-y: auto; }
++.folio-cmd-row { all: unset; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; cursor: default; min-width: 0; }
++.folio-cmd-row.sel { background: color-mix(in srgb, var(--folio-accent, #8b7dfb) 22%, transparent); }
++.folio-cmd-kind { flex: none; width: 52px; font-size: 11px; color: var(--folio-muted, #aaa); }
++.folio-cmd-row.sel .folio-cmd-kind { color: var(--folio-accent, #8b7dfb); }
++.folio-cmd-label { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++@keyframes folio-cmd-in { from { opacity: 0; transform: translateY(-8px) scale(0.985); } }
++@media (prefers-reduced-motion: reduce) { .folio-cmd, .folio-cmd-card { animation: none !important; } }
 --- a/browser/themes/shared/sidebar/firefox.svg
 +++ b/browser/themes/shared/sidebar/firefox.svg
 @@ -1,6 +1,5 @@
@@ -4031,18 +4146,32 @@
            // Add annotation to crash report to indicate whether
 --- a/remote/components/RemoteAgent.sys.mjs
 +++ b/remote/components/RemoteAgent.sys.mjs
-@@ -212,6 +212,11 @@
+@@ -212,6 +212,12 @@
        enabled = cmdLine.handleFlag("remote-debugging-port", false);
      }
  
 +    // Folio: "Let Claude control Folio" (folio.ai.control) starts WebDriver BiDi on its default port too (see Marionette).
 +    if (!enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
 +      enabled = true;
++      this.folioOnlyFromPref = true;
 +    }
 +
      return enabled;
    }
  
+@@ -340,6 +346,12 @@
+       await this.#webDriverBiDi?.start();
+     } catch (e) {
+       await this.#stop();
++      // Folio (2026-12-15, hunter A): when only Folio's "Let Claude control Folio" switch started the agent, a busy port
++      // (another browser with remote debugging) must not kill Folio at every launch: keep browsing without the agent.
++      if (this.folioOnlyFromPref) {
++        lazy.logger.warn(`Folio: Claude control could not start (${e.message}); Folio keeps running without it`);
++        return;
++      }
+       lazy.logger.error(
+         `Unable to start the RemoteAgent: ${e.message}, closing`,
+         e
 --- a/services/settings/RemoteSettingsClient.sys.mjs
 +++ b/services/settings/RemoteSettingsClient.sys.mjs
 @@ -1074,6 +1074,11 @@

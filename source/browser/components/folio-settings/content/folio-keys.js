@@ -14,6 +14,7 @@
     ["key_folioSpaceNext", "Next space", 0], ["key_folioSpacePrev", "Previous space", 0],
     ...Array.from({ length: 10 }, (_, i) => ["key_folioSpace" + (i + 1), "Go to space " + (i + 1), 0]),
     ["key_folioNewSpace", "Create a space", 0],
+    ["key_folioCommandBar", "Command bar", 1],
     ["key_folioHistory", "Show or hide history", 0],
     ["key_folioCopyURL", "Copy current URL", 1], ["key_folioCopyURLMarkdown", "Copy current URL as Markdown", 1],
     ["key_folioCloseUnpinned", "Close all unpinned tabs", 1], ["key_folioTogglePin", "Pin or unpin tab", 1],
@@ -52,6 +53,7 @@
   // Folio's own defaults where Zen's keys take over a Firefox one (the Firefox action moves, nothing is lost).
   // null = no default shortcut. Reset in Settings goes back to these.
   const FOLIO_DEFAULTS = {
+    key_search: null,                                                // Ctrl+K is the command bar (Folio has no separate search box)
     key_inspector: { key: "C", modifiers: "accel,alt" },            // Ctrl+Shift+C is "copy current URL" now
     key_webconsole: { key: "K", modifiers: "accel,alt" },           // Ctrl+Shift+K is "close all unpinned tabs"
     bookmarkAllTabsKb: { key: "D", modifiers: "accel,alt,shift" },  // Ctrl+Shift+D is "pin or unpin tab"

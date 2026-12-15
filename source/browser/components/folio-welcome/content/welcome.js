@@ -608,12 +608,15 @@ const LAYOUTS = [
   { id: "vertical", name: "Vertical", meta: "Sidebar, no top bar" },
   { id: "horizontal", name: "Horizontal", meta: "Top bar + sidebar" },
   { id: "compact", name: "Compact", meta: "Just the page" },
+  { id: "island", name: "Island", meta: "A floating address pill" },
 ];
 function currentLayout() {
+  if (Services.prefs.getBoolPref("folio.island", false)) return "island";
   if (Services.prefs.getBoolPref("folio.sidebar.hidden", false)) return "compact";
   return Services.prefs.getBoolPref("folio.toolbar.sidebar", true) ? "vertical" : "horizontal";
 }
 function setLayout(id) {
+  Services.prefs.setBoolPref("folio.island", id === "island");
   Services.prefs.setBoolPref("folio.sidebar.hidden", id === "compact");
   Services.prefs.setBoolPref("folio.toolbar.sidebar", id === "vertical");
   Services.prefs.setBoolPref("folio.toolbar.bottom", false);
@@ -625,6 +628,7 @@ function layoutThumb(id) {
   let body = r(0, 0, 190, 120, "#26242b", 10);
   if (id === "vertical") body += r(0, 0, 66, 120, side, 10) + r(8, 8, 50, 9, bar) + r(8, 24, 50, 5, dim) + r(8, 33, 40, 5, dim) + r(8, 104, 50, 8, dim) + r(72, 10, 110, 100, page, 8);
   else if (id === "horizontal") body += r(0, 0, 190, 16, side, 10) + r(40, 5, 100, 6, bar) + r(0, 16, 50, 104, side, 0) + r(8, 24, 34, 5, dim) + r(8, 33, 28, 5, dim) + r(58, 22, 124, 90, page, 8);
+  else if (id === "island") body += r(0, 0, 50, 120, side, 10) + r(8, 24, 34, 5, dim) + r(8, 33, 28, 5, dim) + r(56, 6, 128, 108, page, 8) + r(86, 12, 68, 10, bar, 5);
   else body += r(0, 0, 190, 16, side, 10) + r(40, 5, 100, 6, bar) + r(8, 22, 174, 90, page, 8);
   const wrap = el("span", "layout-thumb");
   wrap.innerHTML = `<svg viewBox="0 0 190 120" aria-hidden="true">${body}</svg>`;
@@ -642,6 +646,40 @@ function renderLayout(box) {
     box.append(t);
   }
   chosen.layout = LAYOUTS.find(L => L.id === now);
+  popIn(box.children);
+}
+
+// See-through (2026-12-15, Sammy: people couldn't find it; it's off by default on Windows). Offered where the OS can blur
+// behind the window: Linux, and Windows 11 with Transparency effects on. Picking applies it right away.
+function seeThroughPossible() {
+  if (!navigator.platform.startsWith("Win")) return true;
+  try {
+    return parseInt(Services.sysinfo.getProperty("build"), 10) >= 22621 && !matchMedia("(prefers-reduced-transparency: reduce)").matches;
+  } catch (e) { return false; }
+}
+function seeThroughThumb(glass) {
+  const r = (x, y, w, h, f, rx = 4, o = 1) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${f}" fill-opacity="${o}"/>`;
+  // A wallpaper of soft color bands, and the window over it: clear (glass) or solid.
+  let body = r(0, 0, 190, 120, "#3b2d52", 10) + r(0, 60, 190, 60, "#ce5caa", 10, 0.55) + `<circle cx="150" cy="34" r="18" fill="#f3b27a" fill-opacity="0.85"/>`;
+  body += glass ? r(14, 12, 162, 96, "#1d1c22", 8, 0.32) + r(14, 12, 46, 96, "#1d1c22", 8, 0.45)
+                : r(14, 12, 162, 96, "#26242b", 8) + r(14, 12, 46, 96, "#1d1c22", 8);
+  body += r(22, 22, 30, 5, "#ffffff", 3, 0.5) + r(22, 31, 24, 5, "#ffffff", 3, 0.35);
+  const wrap = el("span", "layout-thumb");
+  wrap.innerHTML = `<svg viewBox="0 0 190 120" aria-hidden="true">${body}</svg>`;
+  return wrap;
+}
+function renderSeeThrough(box) {
+  box.classList.add("layouts");
+  box.setAttribute("role", "radiogroup");
+  const on = Services.prefs.getBoolPref("folio.seethrough", false);
+  for (const [glass, name, meta] of [[true, "See-through", "Your desktop shows through, blurred"], [false, "Solid", "A calm, opaque window"]]) {
+    const t = tile({ name, meta: el("span", "tile-meta", meta), checked: on === glass, group: box,
+      onPick: () => { Services.prefs.setBoolPref("folio.seethrough", glass); chosen.glass = glass; } });
+    t.classList.add("layout");
+    t.querySelector(".tile-glyph, .tile-logo")?.replaceWith(seeThroughThumb(glass));
+    box.append(t);
+  }
+  chosen.glass = on;
   popIn(box.children);
 }
 
@@ -724,6 +762,7 @@ const steps = [
   { title: "Bring your stuff along", text: "Pick a browser, then choose what comes with you.", render: renderImport, commit: commitImport },
   { title: "Pick your search", text: "Sorted from private to nosy. Change it any time in Settings.", render: renderSearch },
   { title: "Pick your layout", text: "Tabs down a sidebar, or a bar across the top. Switch any time in Settings.", render: renderLayout },
+  ...(seeThroughPossible() ? [{ title: "Make Folio see-through?", text: "The window turns to glass over your wallpaper. Change it any time in Settings.", render: renderSeeThrough }] : []),
   { title: "What reaches Mozilla", text: "Just these three, and only when you use them.", render: renderMozilla },
   { title: "Make Folio your default?", text: "Links you open from other apps will land here.", render: renderDefault, commit: commitDefault },
   { title: "You're all set", text: "Here's your Folio, set up your way.", render: renderDone, last: true },

@@ -202,22 +202,95 @@ var FolioSidebar = {
     {
       const I = (n) => ({ icon: "global/skin/icons/" + n });
       const B = (n) => ({ icon: "browser/skin/" + n });
+      // Updates first (2026-12-14, Sammy: "let the menu show actual useful stuff like an updater section"). Firefox's
+      // badge-status on its menu button says where an update is: downloading / ready to restart.
+      const status = ffMenu?.getAttribute("badge-status") || "";
+      const U = { icon: "global/skin/icons/update-icon.svg" };
+      const upd = status.startsWith("update-restart")
+        ? [["Restart to update Folio", () => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart), { ...U, accent: true }]]
+        : status === "update-manual" || status === "update-available" || status === "update-unsupported"
+          ? [["Update available", () => openAboutDialog(), { ...U, accent: true }]]
+        : status.startsWith("update-downloading") ? [["Update downloading…", () => openAboutDialog(), U]]
+        : [["Check for updates", () => openAboutDialog(), U]];
       this.showMenu(x, y, [
+        ...upd,
+        ["What's new in Folio", () => this.showWhatsNew(true), I("info.svg")],
+        "-",
         ["New window", () => OpenBrowserWindow(), B("window.svg")],
         ["New private window", () => OpenBrowserWindow({ private: true }), B("privateBrowsing.svg")],
         "-",
         ["Downloads", () => this.toggleView("downloads"), B("downloads/downloads.svg")],
         ["History", () => this.toggleView("history"), B("history.svg")],
-        ["Bookmarks", () => openTrustedLinkIn("about:bookmarks", "tab"), B("bookmark-hollow.svg")],
+        ["Bookmarks", () => PlacesCommandHook.showPlacesOrganizer("AllBookmarks"), B("bookmark-hollow.svg")], // about:bookmarks doesn't exist (hunter B)
         ["Passwords", () => openTrustedLinkIn("about:logins", "tab"), B("login.svg")],
         ["Add-ons and themes", () => BrowserAddonUI.openAddonsMgr(), { icon: "mozapps/skin/extensions/kit-addons.svg" }],
         "-",
         ["Print", () => PrintUtils.startPrintWindow(gBrowser.selectedBrowser.browsingContext), I("print.svg")],
         ["Find in page", () => gLazyFindCommand("onFindCommand"), I("search-glass.svg")],
         ["More tools…", () => { ffMenu?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, altKey: true })); PanelUI.show(); }, I("more.svg")],
+        "-",
+        ["Settings", () => openTrustedLinkIn("about:folio", "tab"), I("settings.svg")],
       ]);
     }
   },
+  // "Folio has been updated" (2026-12-14, Sammy: Zen shows what changed after every update). Shown once per new build,
+  // never on a first run. Newest release first; keep each list short and in users' words.
+  WHATS_NEW: [
+    { build: "20261215", title: "A night of fixes", items: [
+      "Your tab folders no longer disappear when you open a second window or a private window.",
+      "The ≡ menu has an Updates section: check for updates, restart to update, and this \"What's new\" page.",
+      "Folio's own Settings are in the ≡ menu; Firefox's settings entry is gone from it.",
+      "The update dot uses your theme's color instead of Firefox blue.",
+      "The address bar's suggestions line up under the bar again in the top bar and Island layouts.",
+      "Island shows one set of window buttons instead of two.",
+      "Lots of spaces no longer run under the menu button: the row scrolls and + always works.",
+      "Renaming a space fits any sidebar width, side or the icon rail.",
+      "Deleting a space no longer leaves hidden tabs behind.",
+      "The sidebar scrolls to the tab you select, even with many tabs open.",
+      "Three settings links opened the wrong Firefox page; fixed.",
+      "≡ > Bookmarks opens your bookmarks library (it showed an error page).",
+      "The top bar's ≡ opens Folio's menu from the keyboard too.",
+      "Shortcut editor: Escape cancels a \"key already used\" prompt, and your shortcuts keep working meanwhile.",
+      "Searching Settings for vertical, horizontal, compact or island finds the layout picker.",
+      "New: move a tab to another space, from its right-click menu or by dragging it onto a space.",
+      "Folio no longer quits at startup when \"Let Claude control Folio\" is on and another app already uses its port.",
+      "The sidebar width slider in Settings covers the same range as dragging the edge.",
+      "Removed the \"Open Firefox View\" address bar action (Firefox View is off in Folio).",
+    ] },
+  ],
+  showWhatsNew(force) {
+    const prefs = Services.prefs, cur = Services.appinfo.appBuildID, seen = prefs.getStringPref("folio.whatsnew.seen", "");
+    if (!force) {
+      prefs.setStringPref("folio.whatsnew.seen", cur);
+      if (!seen || seen === cur) return;              // first run, or nothing new
+    }
+    const notes = this.WHATS_NEW[0];
+    if (!notes || document.getElementById("folio-whatsnew")) return;
+    // Never on top of another prompt (the "make Folio your default browser?" dialog dims the whole window): wait it out.
+    const busy = () => window.gDialogBox?.isOpen || [...document.querySelectorAll(".dialogOverlay")].some(o => o.getAttribute("topmost") === "true" || (!o.hidden && o.getBoundingClientRect().width > 0 && o.querySelector("dialog,browser")));
+    if (busy() && (this._wnTries = (this._wnTries || 0) + 1) < 90) { setTimeout(() => this.showWhatsNew(true), 2000); return; }
+    const close = (why) => { Services.console.logStringMessage("Folio whatsnew closed: " + why); card.classList.add("closing"); setTimeout(() => card.remove(), 220); };
+    const card = this.el("div", { id: "folio-whatsnew", class: "folio-whatsnew", role: "dialog" },
+      this.el("div", { class: "folio-whatsnew-card" },
+        this.el("div", { class: "folio-whatsnew-mark" }),
+        this.el("div", { class: "folio-whatsnew-title" }, "Folio has been updated"),
+        this.el("div", { class: "folio-whatsnew-sub" }, notes.title),
+        this.el("ul", { class: "folio-whatsnew-list" }, ...notes.items.map(t => this.el("li", {}, t))),
+        this.el("button", { class: "folio-dl-btn folio-whatsnew-ok", onclick: () => close("button") }, "Got it")));
+    card.addEventListener("pointerdown", (e) => { if (e.target === card) close("backdrop"); });
+    document.addEventListener("keydown", function esc(e) { if (e.key === "Escape" && card.isConnected) { close("escape"); document.removeEventListener("keydown", esc, true); } }, true);
+    document.documentElement.append(card);
+    card.querySelector(".folio-whatsnew-ok")?.focus();
+  },
+  // The ≡ buttons Folio draws itself (sidebar / peek) copy Firefox's update badge, so the dot shows wherever the menu is.
+  mirrorUpdateBadge() {
+    const src = document.getElementById("PanelUI-menu-button");
+    if (!src) return;
+    const sync = () => { const st = src.getAttribute("badge-status"); for (const id of ["folio-side-menu"]) document.getElementById(id)?.toggleAttribute("folio-update", !!st && st.startsWith("update-")); };
+    new MutationObserver(sync).observe(src, { attributes: true, attributeFilter: ["badge-status"] });
+    sync();
+  },
+
   // Split view (Firefox's own, 2 tabs side by side): split `tab` with the current tab, or undo the split it's in.
   // Up to 4 tabs: Alt+click adds a tab to the split you're in; Alt+click a tab that's in it takes it out.
   toggleSplit(tab) {
@@ -604,6 +677,18 @@ var FolioSidebar = {
   setTabSpace(tab, id) {
     tab.folioSpace = id;
     try { SessionStore.setCustomTabValue(tab, "folioSpace", id); } catch (e) {}
+  },
+  // Move a tab to another space (2026-12-15, hunter A: Zen has it, Folio didn't). It leaves its folder; if it was the tab you
+  // were on, you go with it.
+  moveTabToSpace(tab, id) {
+    const space = this.spaces().find(s => s.id === id);
+    if (!tab || !space || this.tabSpace(tab) === id) return;
+    const follow = tab.selected;
+    if (this.tabFolder(tab)) this.setTabFolder(tab, "");
+    this.setTabSpace(tab, id);
+    if (follow) { this.switchSpace(id); gBrowser.selectedTab = tab; }
+    this._spaceSig = null; this.renderSpaces(); this.renderTabs();
+    window.FolioToast?.show("Moved to " + (space.name || "space"));
   },
   // A shared tab (one WhatsApp for all spaces, see folio-containers.js) belongs to every space at once.
   SHARED: "*",
@@ -1039,16 +1124,23 @@ var FolioSidebar = {
     this.applyAccent(); // the space list or the active space changed: keep the accent in step
     const buttons = list.map(s => {
       const btn = this.el("button", {
-        class: "folio-space" + (s.id === cur ? " active" : ""), title: s.name,
+        class: "folio-space" + (s.id === cur ? " active" : ""), title: s.name, "folio-space-id": s.id,
         onclick: () => this.switchSpace(s.id),
         oncontextmenu: (e) => { e.preventDefault(); this.spaceMenu(s, e.clientX, e.clientY, btn); },
       }, this.spaceIconNode(s.icon, "folio-space-icon"));
       return btn;
     });
+    const strip = this.el("div", { class: "folio-spaces-list" }, ...buttons);
+    // Many spaces: the strip scrolls sideways; a vertical wheel scrolls it too, and the active space stays in view.
+    strip.addEventListener("wheel", (e) => {
+      if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      strip.scrollLeft += e.deltaY; e.preventDefault();
+    }, { passive: false });
     bar.replaceChildren(
       this.el("span", { class: "folio-spaces-balance" }),
-      this.el("div", { class: "folio-spaces-list" }, ...buttons),
+      strip,
       this._addButton());
+    requestAnimationFrame(() => strip.querySelector(".folio-space.active")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
     // The current space's name above the tabs (Zen's sidebar shows it): slides in from the side you moved toward.
     // Zen layout (2026-11-26, Sammy): the space switcher lives in the bottom bar, right side; the current space's
     // name stays above the tabs.
@@ -1102,7 +1194,27 @@ var FolioSidebar = {
     const done = (save) => { if (save) this.renameSpace(space.id, input.value); else { this._spaceSig = null; this.renderSpaces(); } };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
     input.addEventListener("blur", () => done(true));
+    const anchor = btn.getBoundingClientRect();
     btn.replaceWith(input);
+    // Placed by measurement (2026-12-14): a fixed CSS size poked out of narrow sidebars and covered the icon rail.
+    // Normal sidebar: just above the spaces row, as wide as fits (max 160), kept inside the sidebar.
+    // Icon rail: beside the rail, towards the page, level with the space's icon.
+    const sb = document.getElementById("folio-sidebar")?.getBoundingClientRect();
+    if (sb && sb.width) {
+      const icons = document.documentElement.hasAttribute("folio-sidebar-icons");
+      const right = Services.prefs.getBoolPref("folio.sidebar.right", false);
+      const W = icons ? 180 : Math.max(60, Math.min(160, sb.width - 20));
+      let left, top;
+      if (icons) {
+        left = right ? sb.left - W - 8 : sb.right + 8;
+        top = anchor.top + anchor.height / 2 - 15;
+      } else {
+        const row = document.getElementById("folio-spaces")?.getBoundingClientRect() || anchor;
+        left = Math.min(Math.max(anchor.left + anchor.width / 2 - W / 2, sb.left + 10), sb.right - 10 - W);
+        top = row.top - 30 - 8;
+      }
+      Object.assign(input.style, { position: "fixed", left: left + "px", top: top + "px", width: W + "px", bottom: "auto", transform: "none" });
+    }
     input.focus(); input.select();
   },
 
@@ -1592,8 +1704,14 @@ var FolioSidebar = {
 
   // A folder with no tabs left goes away.
   pruneFolders() {
+    // Folders are shared by every window, so a folder counts as alive if a tab in ANY browser window holds it (2026-12-15,
+    // hunter C: a new or private window had none of them and wiped every folder). While any window is still loading or
+    // restoring its tabs, nothing is pruned: its tabs aren't known yet.
+    const wins = [...Services.wm.getEnumerator("navigator:browser")];
+    if (wins.some(w => !w.gBrowser?.tabs || !w.gBrowserInit?.delayedStartupFinished)) return;
+    const tabs = wins.flatMap(w => w.gBrowser.tabs);
     const all = this.folders();
-    const live = all.filter(f => gBrowser.tabs.some(t => !t.folioPlaceholder && !t.closing && this.tabFolder(t) === f.id));
+    const live = all.filter(f => tabs.some(t => !t.folioPlaceholder && !t.closing && this.tabFolder(t) === f.id));
     if (live.length !== all.length) this.setFolders(live);
   },
 
@@ -1616,11 +1734,14 @@ var FolioSidebar = {
     items = items.filter((it, i, a) => it !== "-" || (i > 0 && i < a.length - 1 && a[i - 1] !== "-"));
     const menu = this.el("div", { class: "folio-menu", style: `left:${x}px; top:${y}px` },
       ...items.map((it) => it === "-" ? this.el("div", { class: "folio-menu-sep" }) : this.el("button", {
-        class: "folio-menu-item" + (it[2]?.danger ? " folio-menu-danger" : ""),
-        onclick: () => { this.closeMenu(menu); it[1](); },
+        class: "folio-menu-item" + (it[2]?.danger ? " folio-menu-danger" : "") + (it[2]?.accent ? " folio-menu-accent" : ""),
+        // Through the menu's own close(): closeMenu alone left its Escape/pointer listeners behind, which ate the next
+        // Escape (2026-12-15, hunter C).
+        onclick: () => { (menu._close || (() => this.closeMenu(menu)))(); it[1](); },
       }, ...(it[2]?.icon ? [this.el("span", { class: "folio-menu-icon", style: `--icon:url("chrome://${it[2].icon}")` })] : []), it[0])));
     document.documentElement.append(menu);
-    const r = menu.getBoundingClientRect();
+    // Unscaled size (the open animation starts at ~0.95 scale: measuring the rect flipped too little, 2026-12-15, hunter C).
+    const r = { width: menu.offsetWidth, height: menu.offsetHeight };
     const pad = 8;
     let top = y, left = x, originY = "top", originX = "left";
     if (y + r.height > window.innerHeight - pad) { top = Math.max(pad, y - r.height); originY = "bottom"; }
@@ -1629,6 +1750,7 @@ var FolioSidebar = {
     menu.style.left = left + "px";
     menu.style.transformOrigin = originY + " " + originX;
     const close = () => { this.closeMenu(menu); window.removeEventListener("pointerdown", off, true); window.removeEventListener("keydown", esc, true); };
+    menu._close = close;
     const off = (e) => { if (!menu.contains(e.target)) close(); };
     const back = document.activeElement;
     const esc = (e) => {
@@ -1678,6 +1800,8 @@ var FolioSidebar = {
     items.push([ess ? "Remove from Essentials" : "Pin to Essentials", () => this.toggleEssentialFromTab(tab)]);
     if (inFolder) items.push(["Take out of folder", () => { this.moveToFolder(tab, ""); this.renderTabs(); }]);
     else items.push(["Move to new folder", () => { this.newFolderFrom(tab, tab); this.renderTabs(); }]);
+    for (const sp of this.spaces().filter(sp => sp.id !== this.tabSpace(tab) && this.tabSpace(tab) !== this.SHARED))
+      items.push(["Move to " + (sp.name || "space"), () => this.moveTabToSpace(tab, sp.id)]);
     // Space routing (folio-routing.js): this site always opens in a chosen space.
     if (window.FolioRouting && /^https?:/.test(url)) {
       const r = window.FolioRouting.routeFor(url);
@@ -1750,8 +1874,12 @@ var FolioSidebar = {
     const others = list.filter(s => s.id !== id);
     const gone = list.find(s => s.id === id);
     if (this.currentSpaceId() === id) this.switchSpace(others[0].id);
-    for (const t of gBrowser.tabs.filter(t => !t.folioPlaceholder && !t.closing && this.tabSpace(t) === id)) gBrowser.removeTab(t);
+    // The space goes FIRST, then its tabs close through Firefox's own removeTab (2026-12-15, hunter A): Folio's removeTab
+    // keeps a space's last tab alive ("your only tab stays open"), which left one hidden ghost tab per deleted space.
     this.setSpaces(others);
+    for (const t of gBrowser.tabs.filter(t => !t.closing && this.tabSpace(t) === id)) {
+      if (this._origRemoveTab) this._origRemoveTab.call(gBrowser, t, { animate: false }); else gBrowser.removeTab(t);
+    }
     this.gcWallpapers([gone?.wallpaper]);
     window.FolioContainers?.release(id);
     this.setFolders(this.folders().filter(f => f.spaceId !== id));
@@ -1784,6 +1912,14 @@ var FolioSidebar = {
         }
         window.FolioSplit?.clear();
         const el = document.elementFromPoint(ev.clientX, ev.clientY);
+        const spaceBtn = el?.closest?.(".folio-space[folio-space-id]");
+        if (spaceBtn) {
+          const o = { kind: "space", id: spaceBtn.getAttribute("folio-space-id"), node: spaceBtn };
+          const prev = this._drag.over;
+          if (prev?.node !== spaceBtn) { prev?.node?.classList.remove("folio-drop", "folio-drop-before", "folio-drop-after"); spaceBtn.classList.add("folio-drop"); }
+          this._drag.over = o;
+          return;
+        }
         const head = el?.closest?.("[folio-folder-id]");
         const other = el?.closest?.(".folio-side-tab");
         let over = null;
@@ -1825,6 +1961,7 @@ var FolioSidebar = {
         setTimeout(() => { this._justDragged = false; }, 200);
         const o = d.over;
         if (o?.kind === "split") { window.FolioSplit?.drop(); this.renderTabs(); return; }
+        if (o?.kind === "space") { this.moveTabToSpace(d.tab, o.id); return; }
         window.FolioSplit?.clear();
         if ((o?.kind === "before" || o?.kind === "after") && o.tab && o.tab !== d.tab) {
           if (o.kind === "before") gBrowser.moveTabBefore(d.tab, o.tab);
@@ -2076,6 +2213,7 @@ var FolioSidebar = {
     mkCmd("Folio:SpacePrev", () => FolioSidebar.switchSpaceBy(-1));
     for (let n = 1; n <= 10; n++) mkCmd("Folio:Space" + n, () => FolioSidebar.switchSpaceNumber(n));
     mkCmd("Folio:NewSpace", () => FolioSidebar.openSpaceCreation());
+    mkCmd("Folio:CommandBar", () => window.FolioCommand?.open());
     // Publish the current colors (wallpaper palette or space color) for the settings page; one debounced watcher.
     const publishUi = () => {
       const r = document.documentElement;
@@ -2118,7 +2256,16 @@ var FolioSidebar = {
       if (e.button !== 0 || e.altKey) return;
       e.preventDefault(); e.stopImmediatePropagation();
       const r = ffMenu.getBoundingClientRect();
-      this.openMainMenu(r.left, r.top - 4);
+      // Top bar button: open below it; sidebar-bottom button: above it (showMenu flips/clamps the rest). 2026-12-15, hunter C.
+      this.openMainMenu(r.left, r.top < window.innerHeight / 2 ? r.bottom + 4 : r.top - 4);
+    }, true);
+    // Keyboard too (Enter / Space on the focused button opened Firefox's own menu, hunter B 2026-12-15).
+    ffMenu?.addEventListener("keypress", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const r = ffMenu.getBoundingClientRect();
+      this.openMainMenu(r.left, r.top < window.innerHeight / 2 ? r.bottom + 4 : r.top - 4);
+      requestAnimationFrame(() => document.querySelector(".folio-menu .folio-menu-item")?.focus());
     }, true);
     // The floating sidebar (peek) gets its own ≡ at the end of its bottom row (2026-11-26): there the real one stays in
     // the top bar, so the row looked like it was missing a button.
@@ -2264,6 +2411,12 @@ var FolioSidebar = {
     for (const ev of ["TabOpen", "TabClose", "TabSelect", "TabAttrModified", "TabMove"]) {
       gBrowser.tabContainer.addEventListener(ev, () => { FolioSidebar.syncEmpty(); FolioSidebar.renderTabs(); });
     }
+    // Keep the selected tab visible in the list (2026-12-15, hunter A: with many tabs Ctrl+T / Ctrl+Tab landed off-screen).
+    // After the redraw, and only when it's actually out of view ("nearest"), so clicking a visible row never jumps the list.
+    for (const ev of ["TabSelect", "TabOpen"]) gBrowser.tabContainer.addEventListener(ev, () => requestAnimationFrame(() => {
+      const row = FolioSidebar._rows?.get(gBrowser.selectedTab);
+      if (row?.isConnected) row.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }));
     // A closing tab is still listed for its close animation: redraw once it's gone.
     gBrowser.tabContainer.addEventListener("TabClose", () => setTimeout(() => FolioSidebar.renderTabs(), 300));
     // Typing a URL while no tabs are open loads it into the hidden placeholder. When it leaves
@@ -2336,6 +2489,13 @@ var FolioSidebar = {
     gURLBar.inputField.addEventListener("input", () => ChromeUtils.importESModule("resource:///modules/FolioBangs.sys.mjs").prewarmSuggestions());
     this.buildEmptyState();
     this.applyAccent();
+    this.mirrorUpdateBadge();
+    // Only the first window shows the "updated" card, a moment after startup so it doesn't fight the session restore.
+    // Waits for the session restore (drawing earlier lost the card while the window was still being rebuilt).
+    const wn = { observe: () => { Services.obs.removeObserver(wn, "sessionstore-windows-restored");
+      // Drawn into whichever window is in front THEN: the startup window can be replaced during the restore.
+      setTimeout(() => Services.wm.getMostRecentWindow("navigator:browser")?.FolioSidebar?.showWhatsNew(false), 900); } };
+    if (!window.opener) Services.obs.addObserver(wn, "sessionstore-windows-restored");
     // Double-click empty space in the sidebar: a new tab (rows and tiles keep their own clicks).
     // Fast clicks are counted by time, not by target: a run of clicks that starts on empty space opens
     // a tab on every second click, even when the new rows appear under the pointer. A run that starts
@@ -3157,3 +3317,115 @@ var FolioSplit = {
 
 FolioSidebar.init();
 try { FolioSplit.init(); } catch (e) { console.error("FolioSplit:", e); }
+
+/* ---- Folio command bar (2026-12-15, Sammy said yes: Arc's command bar is what Arc users miss most) ----
+   Ctrl+K (rebindable: key_folioCommandBar). One box: actions, open tabs in every space, spaces, "move this tab to …",
+   and at the bottom "search / go to" whatever was typed. Arrow keys + Enter, Escape closes. No guide text. */
+window.FolioCommand = {
+  open() {
+    if (document.getElementById("folio-cmd")) { this.close(); return; }
+    const S = FolioSidebar, G = gBrowser, P = Services.prefs;
+    const tab = G.selectedTab;
+    // Same prefs as the welcome tour's layout step.
+    const layout = (id) => () => {
+      P.setBoolPref("folio.island", id === "island"); P.setBoolPref("folio.sidebar.hidden", id === "compact");
+      P.setBoolPref("folio.toolbar.sidebar", id === "vertical"); P.setBoolPref("folio.toolbar.bottom", false);
+    };
+    // <command> elements need doCommand(); goDoCommand only reaches controllers (it silently did nothing for them).
+    const cmd = (id) => { const c = document.getElementById(id); if (c) c.doCommand(); else goDoCommand(id); };
+    const runKey = (id) => { const k = document.getElementById(id), c = k?.getAttribute("command"); if (c) cmd(c); else k?.doCommand?.(); };
+    const A = (label, run, keys = "") => ({ kind: "Action", label, keys, run });
+    const actions = [
+      A("New tab", () => BrowserCommands.openTab(), "open"),
+      A("New window", () => OpenBrowserWindow()),
+      A("New private window", () => OpenBrowserWindow({ private: true }), "incognito"),
+      A("New space", () => S.openSpaceCreation(), "create workspace"),
+      A("Close tab", () => G.removeTab(G.selectedTab)),
+      A("Reopen closed tab", () => cmd("History:UndoCloseTab"), "undo restore"),
+      A("Duplicate tab", () => { G.selectedTab = G.duplicateTab(tab); }),
+      A(tab.pinned ? "Unpin tab" : "Pin tab", () => { tab.pinned ? G.unpinTab(tab) : G.pinTab(tab); S.renderTabs(); }),
+      A(tab.muted ? "Unmute tab" : "Mute tab", () => tab.toggleMuteAudio(), "sound audio"),
+      A("Copy link", () => window.FolioActions?.copyURL(false), "url address"),
+      A("Copy link as Markdown", () => window.FolioActions?.copyURL(true), "url"),
+      A("Reload", () => cmd("Browser:Reload"), "refresh"),
+      A("Find in page", () => gLazyFindCommand("onFindCommand"), "search text"),
+      A("Split view: open a tab beside this one", () => runKey("key_addTabSplitView"), "side by side"),
+      A("Close split view", () => runKey("key_separateTabSplitView")),
+      A("Zoom in", () => FullZoom.enlarge(), "bigger"), A("Zoom out", () => FullZoom.reduce(), "smaller"), A("Reset zoom", () => FullZoom.reset()),
+      A("Layout: Vertical", layout("vertical"), "sidebar"), A("Layout: Horizontal", layout("horizontal"), "top bar"),
+      A("Layout: Compact", layout("compact"), "hide sidebar"), A("Layout: Island", layout("island"), "pill floating"),
+      A("Show or hide the sidebar", () => cmd("Folio:ToggleSidebar")),
+      A(P.getBoolPref("folio.seethrough", false) ? "Turn off see-through" : "Turn on see-through", () => P.setBoolPref("folio.seethrough", !P.getBoolPref("folio.seethrough", false)), "glass transparent blur"),
+      A("Settings", () => openTrustedLinkIn("about:folio", "tab"), "preferences options"),
+      A("Downloads", () => S.toggleView("downloads")), A("History", () => S.toggleView("history")),
+      A("Bookmarks", () => PlacesCommandHook.showPlacesOrganizer("AllBookmarks")),
+      A("Add-ons and themes", () => BrowserAddonUI.openAddonsMgr(), "extensions"),
+      A("Print", () => PrintUtils.startPrintWindow(G.selectedBrowser.browsingContext)),
+      A("Check for updates", () => openAboutDialog(), "update version"),
+      A("What's new in Folio", () => S.showWhatsNew(true), "changelog release notes"),
+    ];
+    const spaces = S.spaces();
+    const items = [
+      ...spaces.filter(s => s.id !== S.currentSpaceId()).map(s => ({ kind: "Space", label: "Go to " + (s.name || "space"), keys: "switch", run: () => S.switchSpace(s.id) })),
+      ...spaces.filter(s => s.id !== S.tabSpace(tab) && S.tabSpace(tab) !== S.SHARED).map(s => ({ kind: "Space", label: "Move tab to " + (s.name || "space"), keys: "send", run: () => S.moveTabToSpace(tab, s.id) })),
+      ...actions,
+      ...G.tabs.filter(t => !t.folioPlaceholder && !t.closing && t !== tab).map(t => ({
+        kind: "Tab", label: S.tabName?.(t) || t.label || "Tab", keys: (t.linkedBrowser?.currentURI?.spec || "") + " " + (spaces.find(s => s.id === S.tabSpace(t))?.name || ""),
+        run: () => { const sp = S.tabSpace(t); if (sp && sp !== S.SHARED && sp !== S.currentSpaceId()) S.switchSpace(sp); G.selectedTab = t; } })),
+    ];
+    const box = S.el("div", { id: "folio-cmd", class: "folio-cmd", role: "dialog" });
+    const input = S.el("input", { class: "folio-cmd-input", type: "text", spellcheck: "false", "aria-label": "Command bar" });
+    const list = S.el("div", { class: "folio-cmd-list", role: "listbox" });
+    box.append(S.el("div", { class: "folio-cmd-card" }, input, list));
+    let shown = [], sel = 0;
+    // Subsequence match, earlier and tighter = better; word starts count double.
+    const score = (q, text) => {
+      text = text.toLowerCase(); let i = 0, s = 0, last = -2;
+      for (const ch of q) { const j = text.indexOf(ch, i); if (j < 0) return -1; s += (j === last + 1 ? 3 : 1) + (j === 0 || /\W/.test(text[j - 1]) ? 2 : 0); last = j; i = j + 1; }
+      // A real substring beats scattered letters ("robot" = the about:robots tab, not "Reopen clOsed taB").
+      const at = text.indexOf(q);
+      if (at >= 0) s += 30 + (at === 0 || /\W/.test(text[at - 1]) ? 10 : 0);
+      return s - last * 0.01;
+    };
+    const go = (text) => {
+      const t = text.trim(); if (!t) return;
+      let uri = null;
+      if (/^\S+\.\S+$|^\w+:\/\//.test(t) || /^localhost(:\d+)?/.test(t)) { try { uri = Services.uriFixup.getFixupURIInfo(t, 0).preferredURI; } catch (e) {} }
+      if (uri) { openTrustedLinkIn(uri.spec, "tab"); return; }
+      gURLBar.value = t; gURLBar.handleCommand(new KeyboardEvent("keydown", { altKey: true }));
+    };
+    const draw = () => {
+      const q = input.value.trim().toLowerCase();
+      shown = q ? items.map(it => ({ it, s: Math.max(score(q, it.label), score(q, it.label + " " + it.keys) - 1) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s).slice(0, 9).map(x => x.it)
+                : items.filter(it => it.kind !== "Tab").slice(0, 3).concat(items.filter(it => it.kind === "Tab").slice(0, 5));
+      if (q) shown.push({ kind: "Go", label: input.value.trim(), run: () => go(input.value) });
+      sel = Math.min(sel, Math.max(0, shown.length - 1));
+      list.replaceChildren(...shown.map((it, i) => {
+        const row = S.el("button", { class: "folio-cmd-row" + (i === sel ? " sel" : ""), role: "option", tabindex: "-1" },
+          S.el("span", { class: "folio-cmd-kind" }, it.kind === "Go" ? "Search" : it.kind), S.el("span", { class: "folio-cmd-label" }, it.label));
+        row.addEventListener("mousemove", () => { if (sel !== i) { sel = i; mark(); } });
+        row.addEventListener("click", () => pick(i));
+        return row;
+      }));
+    };
+    const mark = () => [...list.children].forEach((r, i) => r.classList.toggle("sel", i === sel));
+    const pick = (i) => { const it = shown[i]; this.close(); if (it) try { it.run(); } catch (e) { console.error("Folio command bar:", e); } };
+    input.addEventListener("input", () => { sel = 0; draw(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % Math.max(1, shown.length); mark(); list.children[sel]?.scrollIntoView({ block: "nearest" }); }
+      else if (e.key === "Enter") { e.preventDefault(); pick(sel); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.close(); }
+    });
+    box.addEventListener("pointerdown", (e) => { if (e.target === box) this.close(); });
+    document.documentElement.append(box);
+    draw();
+    input.focus();
+  },
+  close() {
+    const box = document.getElementById("folio-cmd");
+    if (!box) return;
+    box.classList.add("closing");
+    setTimeout(() => box.remove(), 140);
+    gBrowser.selectedBrowser?.focus();
+  },
+};

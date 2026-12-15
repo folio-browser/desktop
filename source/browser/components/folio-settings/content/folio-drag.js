@@ -96,7 +96,7 @@
     const box = document.getElementById("tabbrowser-tabbox");
     const place = () => {
       const r = box?.getBoundingClientRect();
-      if (r && r.width) root.style.setProperty("--folio-island-cx", (r.left + r.width / 2) + "px");
+      if (r && r.width) { root.style.setProperty("--folio-island-cx", (r.left + r.width / 2) + "px"); root.style.setProperty("--folio-island-pw", r.width + "px"); }
     };
     islandObs = new ResizeObserver(place);
     if (box) islandObs.observe(box);
