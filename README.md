@@ -12,7 +12,7 @@ a built-in ad blocker, and a whole interface that takes its colors from your wal
 [![License: MPL 2.0](https://img.shields.io/badge/license-MPL%202.0-f0c36b?style=for-the-badge)](LICENSE)
 [![Windows and Linux](https://img.shields.io/badge/Windows%20%7C%20Linux-14151c?style=for-the-badge)](https://folio-browser.github.io/#download)
 
-[**Download**](https://folio-browser.github.io/#download) · [**Website**](https://folio-browser.github.io) · [**Changelog**](https://folio-browser.github.io/changelog) · [**Community**](https://www.reddit.com/r/FolioBrowser/) · [**Support ♥**](https://ko-fi.com/sammynashed)
+[**Download**](https://folio-browser.github.io/#download) · [**Website**](https://folio-browser.github.io) · [**Changelog**](https://folio-browser.github.io/changelog) · [**Community**](https://www.reddit.com/r/FolioBrowser/) · [**Discord**](https://discord.gg/NCdM68y3Xa) · [**Support ♥**](https://ko-fi.com/sammynashed)
 
 <br>
 
@@ -91,7 +91,7 @@ top of each script for your machine.
 
 No company, no ads, no tracking, no investors. If Folio made your browser feel like home, you can
 [help keep it going on Ko-fi](https://ko-fi.com/sammynashed) ♥. Bugs and ideas are welcome in
-[Issues](https://github.com/folio-browser/desktop/issues) or on [r/FolioBrowser](https://www.reddit.com/r/FolioBrowser/).
+[Issues](https://github.com/folio-browser/desktop/issues) on [r/FolioBrowser](https://www.reddit.com/r/FolioBrowser/) or the [Discord](https://discord.gg/NCdM68y3Xa).
 
 ## Licenses
 
