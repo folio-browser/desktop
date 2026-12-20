@@ -12,6 +12,7 @@ const { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/
 const RES = "resource://folio-pages/";
 const SKIN = "resource://folio-skins/";
 const PREF_WALL = "folio.theme.wallpaper.path";
+const PREF_ROLES_CACHE = "folio.pages.rolesCache"; // {rev, roles}: the palette roles of the last wallpaper/accent
 const PREF_PAL = "folio.theme.palette";
 const PREF_SEE = "folio.seethrough.active";
 const PREF_ON = "folio.pages.enabled";
@@ -89,8 +90,19 @@ export const FolioPages = {
     const own = okColors(colors) ? colors : FALLBACK;
     const rev = (wall || "desktop") + own.accent + own.sidebarBg;
     if (rev === this._rev) return;
+    // Startup (2026-12-16): the roles only change with the wallpaper/accent, so the last result is kept in a pref and reused.
+    // Before, every launch opened the windowless compiler (Less + the color library) before the first frame: ~20 ms.
+    try {
+      const c = JSON.parse(Services.prefs.getStringPref(PREF_ROLES_CACHE, "{}"));
+      if (c.rev === rev + "|" + Services.appinfo.appBuildID && c.roles) {
+        this._roles = c.roles; this._colors = own; this._rev = rev;
+        this._blocks.clear(); this._inflight.clear(); this._wa = null;
+        return;
+      }
+    } catch (e) {}
     try {
       const roles = JSON.parse(await this._compiler(w => w.__folio.roles(own)));
+      try { Services.prefs.setStringPref(PREF_ROLES_CACHE, JSON.stringify({ rev: rev + "|" + Services.appinfo.appBuildID, roles })); } catch (e) {}
       this._roles = roles; this._colors = own; this._rev = rev;
       this._blocks.clear(); this._inflight.clear(); this._wa = null;
     } catch (e) { console.warn("Folio Pages: palette failed:", e); }

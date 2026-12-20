@@ -1,0 +1,13 @@
+--- a/browser/app/desktop-launcher/moz.build
++++ b/browser/app/desktop-launcher/moz.build
+@@ -40,6 +40,10 @@
+ TEST_DIRS += ["tests/gtest", "tests/lib"]
+ LDFLAGS = ["-SUBSYSTEM:WINDOWS", "-ENTRY:wmainCRTStartup"]
+ USE_STATIC_MSVCRT = True
++# Folio (2026-12-18): no Control Flow Guard for this STATIC-CRT program. Cross-built (clang-cl + lld + xwin CRT), the static
++# CRT's startup table holds functions missing from the CFG table, so Windows kills it at start (0xC0000409,
++# FAST_FAIL_GUARD_ICALL_CHECK_FAILURE): every Windows update failed and Folio would not start after one.
++LDFLAGS += ["-guard:no"]
+ Program("desktop-launcher")
+ DisableStlWrapping()
+ DEFINES["FIREFOX_ICO"] = '"%s/%s/%s.ico"' % (

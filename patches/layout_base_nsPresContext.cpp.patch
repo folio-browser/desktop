@@ -1,6 +1,6 @@
 --- a/layout/base/nsPresContext.cpp
 +++ b/layout/base/nsPresContext.cpp
-@@ -3161,6 +3161,27 @@
+@@ -3159,6 +3159,27 @@
    return Document()->CookieJarSettings();
  }
  

@@ -1,2 +1,4 @@
 # Folio Appearance page: switches that show or hide each part of the browser UI.
 JAR_MANIFESTS += ["jar.mn"]
+
+EXTRA_JS_MODULES += ["FolioSync.sys.mjs"]

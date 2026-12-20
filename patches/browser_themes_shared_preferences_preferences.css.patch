@@ -1,0 +1,9 @@
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1158,3 +1158,6 @@
+     grid-template-columns: 1fr;
+   }
+ }
++
++/* Folio: opened from Folio Settings = this one page only (preferences.js, folio-single). */
++:root[folio-single] :is(#categories, #searchInput, .sticky-inner-container > search-container, #nav-separator) { display: none !important; }

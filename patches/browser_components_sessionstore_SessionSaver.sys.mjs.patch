@@ -1,6 +1,6 @@
 --- a/browser/components/sessionstore/SessionSaver.sys.mjs
 +++ b/browser/components/sessionstore/SessionSaver.sys.mjs
-@@ -121,10 +121,18 @@
+@@ -137,10 +137,18 @@
    #wasIdle = false;
  
    constructor() {

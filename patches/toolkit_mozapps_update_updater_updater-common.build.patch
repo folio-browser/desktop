@@ -1,0 +1,13 @@
+--- a/toolkit/mozapps/update/updater/updater-common.build
++++ b/toolkit/mozapps/update/updater/updater-common.build
+@@ -42,6 +42,10 @@
+     DEFINES["UNICODE"] = True
+     DEFINES["_UNICODE"] = True
+     USE_STATIC_MSVCRT = True
++    # Folio (2026-12-18): no Control Flow Guard for this STATIC-CRT program. Cross-built (clang-cl + lld + xwin CRT), the static
++    # CRT's startup table holds functions missing from the CFG table, so Windows kills it at start (0xC0000409,
++    # FAST_FAIL_GUARD_ICALL_CHECK_FAILURE): every Windows update failed and Folio would not start after one.
++    LDFLAGS += ["-guard:no"]
+ 
+     # Pick up nsWindowsRestart.cpp
+     LOCAL_INCLUDES += [

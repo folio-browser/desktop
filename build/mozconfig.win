@@ -1,0 +1,35 @@
+# Folio for Windows x86-64, cross-compiled from Linux (2026-11-22; 161 port 2026-11-27). Separate objdir; the Linux build is untouched.
+# Windows SDK + MSVC CRT from Microsoft via xwin (/mnt/ssd/firefox-build/win/winsysroot), MIDL = Wine's widl.
+ac_add_options --enable-application=browser
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../obj-win-162
+ac_add_options --target=x86_64-pc-windows-msvc
+ac_add_options --enable-release
+ac_add_options --disable-tests
+ac_add_options --disable-crashreporter
+# Updates ON, same as Linux (mozconfig): channel release, Folio's MAR keys/channel ids, so Windows auto-updates too.
+ac_add_options --enable-update-channel=release
+export MAR_CHANNEL_ID=folio-release
+export ACCEPTED_MAR_CHANNEL_IDS=folio-release
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-bootstrap
+ac_add_options --with-branding=browser/branding/folio
+ac_add_options --with-wasi-sysroot=/mnt/ssd/firefox-build/wasi/wasi-sdk-34.0-x86_64-linux/share/wasi-sysroot
+export WINSYSROOT=/mnt/ssd/firefox-build/win/winsysroot
+export MIDL=/usr/bin/widl
+# MASM: Microsoft's real ml64.exe under Wine (win/ml64-wine). llvm-ml rejected NSS/libffi MASM.
+export AS=/mnt/ssd/firefox-build/win/ml64-wine
+# Shaders: Mozilla's public fxc2.exe (+ d3dcompiler_47.dll), run through the system Wine.
+export FXC=/mnt/ssd/firefox-build/win/fxc2/fxc2/bin/fxc2.exe
+export WINE=/usr/bin/wine
+# Windows App SDK: Mozilla's public toolchain artifact.
+export MOZ_WINDOWS_APP_SDK_DIR=/mnt/ssd/firefox-build/win/winappsdk/winappsdk-x86_64-pc-windows-msvc
+# Source of the windows crate (crates.io), required by the Windows build.
+export MOZ_WINDOWS_RS_DIR=/mnt/ssd/firefox-build/win/crates/windows-0.62.2
+# Folio identity on Windows: folio.exe / Folio folder, and its OWN profile dir (AppData\Roaming\Mozilla\Folio),
+# so it never shares a real Firefox's profiles on the same PC.
+ac_add_options --with-app-name=folio
+ac_add_options --with-app-basename=Folio
+# Installer: Mozilla's own NSIS 3.07 toolchain (public), no system package needed.
+export MAKENSISU=/mnt/ssd/firefox-build/win/nsis/nsis/bin/makensis
+ac_add_options 7Z=/usr/bin/7z   # configure only looks for 7zz; the installer packer needs 7-Zip (2026-11-28)
+# 2026-12-13: UA name "Firefox" is set in browser/moz.configure (imply_option), mozconfig may not set it.

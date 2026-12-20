@@ -1,6 +1,6 @@
 --- a/browser/components/migration/ChromeMigrationUtils.sys.mjs
 +++ b/browser/components/migration/ChromeMigrationUtils.sys.mjs
-@@ -287,6 +287,9 @@
+@@ -300,6 +300,9 @@
          Opera: [["AppData", "Opera Software", "Opera Stable"]],
          "Opera GX": [["AppData", "Opera Software", "Opera GX Stable"]],
          Vivaldi: [["LocalAppData", "Vivaldi", "User Data"]],
@@ -9,8 +9,8 @@
 +        Helium: [["LocalAppData", "imput", "Helium", "User Data"]],
        },
        macosx: {
-         Brave: [
-@@ -304,14 +307,25 @@
+         Arc: [["ULibDir", "Application Support", "Arc", "User Data"]],
+@@ -318,14 +321,25 @@
          ],
          Opera: [["ULibDir", "Application Support", "com.operasoftware.Opera"]],
          Vivaldi: [["ULibDir", "Application Support", "Vivaldi"]],
@@ -38,7 +38,7 @@
  
            // If we're installed normally, we can look for Chromium installed
            // as a Snap on Ubuntu Linux by looking here.
-@@ -327,9 +341,20 @@
+@@ -341,9 +355,20 @@
          // Opera GX is not available on Linux.
          // Canary is not available on Linux.
  

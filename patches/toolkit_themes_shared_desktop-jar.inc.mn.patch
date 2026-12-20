@@ -1,10 +1,10 @@
 --- a/toolkit/themes/shared/desktop-jar.inc.mn
 +++ b/toolkit/themes/shared/desktop-jar.inc.mn
 @@ -157,6 +157,7 @@
+   skin/classic/global/icons/shaft-arrow-right.svg          (../../shared/icons/shaft-arrow-right.svg)
    skin/classic/global/icons/warning-fill-12.svg            (../../shared/icons/warning-fill-12.svg)
    skin/classic/global/illustrations/about-license.svg      (../../shared/illustrations/about-license.svg)
-   skin/classic/global/illustrations/security-error.svg     (../../shared/illustrations/security-error.svg)
 +  skin/classic/global/illustrations/folio-mark.svg     (../../shared/illustrations/folio-mark.svg)
    skin/classic/global/illustrations/shield-check.svg       (../../shared/illustrations/shield-check.svg)
    skin/classic/global/illustrations/shield-alert.svg       (../../shared/illustrations/shield-alert.svg)
-   skin/classic/global/illustrations/no-connection.svg      (../../shared/illustrations/no-connection.svg)
+   skin/classic/global/illustrations/kit-concerned.svg      (../../shared/illustrations/kit-concerned.svg)

@@ -1,6 +1,6 @@
 --- a/toolkit/themes/shared/aboutNetError.css
 +++ b/toolkit/themes/shared/aboutNetError.css
-@@ -353,3 +353,26 @@
+@@ -346,3 +346,26 @@
      background-position-x: right;
    }
  }

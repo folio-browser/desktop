@@ -22,7 +22,18 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3943,319 @@
+@@ -3760,7 +3762,9 @@
+ #endif
+ 
+ // Turn on interaction measurements
+-pref("browser.places.interactions.enabled", true);
++// Folio (2026-12-16): off. It puts an interaction tracker in every page (view time, typing, scrolling into the history DB)
++// that no Folio feature reads; bench: -4 MB over 8 tabs.
++pref("browser.places.interactions.enabled", false);
+ 
+ // If the user has seen the Firefox View feature tour this value reflects
+ // the id of the last screen they saw and whether they completed the tour
+@@ -3994,3 +3998,328 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -121,6 +132,8 @@
 +pref("browser.newtabpage.activity-stream.widgets.focusTimer.enabled", false);
 +pref("folio.sidebar.hidden", false);
 +pref("folio.island", false); // Island layout: the top bar becomes a floating pill (sidebar stays)
++pref("folio.urlbar.float", "off"); // Floating address bar: off | typing (keyboard, new tab) | always (also on click)
++pref("folio.urlbar.float.newtab", true); // with floating on: Ctrl+T floats the bar over this page, Enter opens a new tab
 +pref("folio.hide.sidebartools", true);
 +pref("browser.download.useDownloadDir", false);  // ask where to save files by default
 +pref("browser.newtab.url", "about:folio-newtab");  // Folio's own new tab page
@@ -226,6 +239,13 @@
 +// Marionette (port 2828) + WebDriver BiDi (port 9222) run on this computer only, for Mozilla's firefox-mcp
 +// (Claude Code / Claude Desktop). remote/components/{Marionette,RemoteAgent}.sys.mjs read it.
 +pref("folio.ai.control", false);
++// Claude in Folio (2026-12-18): Folio's own MCP server (browser/modules/FolioClaude.sys.mjs), loopback + token, switched
++// in Settings > AI assistants. folio.ai.control (old switch) is migrated to it. folio.ai.marionette = the old
++// Marionette/BiDi path for experts (shows the striped robot); not in the UI.
++pref("folio.ai.claude", false);
++pref("folio.ai.port", 47821);
++pref("folio.ai.private", false);
++pref("folio.ai.marionette", false);
 +// While Claude control is on, websites are NOT told the browser is automated (navigator.webdriver stays false):
 +// otherwise Cloudflare's human check loops forever. dom/base/Navigator.cpp reads it. false = Firefox's behaviour.
 +pref("folio.ai.hideWebdriver", true);

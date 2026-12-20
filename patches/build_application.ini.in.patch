@@ -5,5 +5,5 @@
  #if MOZ_UPDATER
  [AppUpdate]
 -URL=https://@MOZ_APPUPDATE_HOST@/update/6/%PRODUCT%/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/%LOCALE%/%CHANNEL%/%OS_VERSION%/%SYSTEM_CAPABILITIES%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/update.xml
-+URL=https://folio-browser.github.io/update/%CHANNEL%/%BUILD_TARGET%/update.xml
++URL=https://folio-browser.github.io/update/%CHANNEL%/%BUILD_TARGET%/%BUILD_ID%/update.xml
  #endif

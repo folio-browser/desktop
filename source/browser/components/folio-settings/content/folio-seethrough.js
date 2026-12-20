@@ -117,7 +117,7 @@
   try {
     ChromeUtils.registerWindowActor("FolioSeeThrough", {
       parent: { esModuleURI: "resource:///modules/FolioSeeThroughParent.sys.mjs" },
-      child: { esModuleURI: "resource:///modules/FolioSeeThroughChild.sys.mjs", events: { DOMContentLoaded: {}, pageshow: {} } },
+      child: { esModuleURI: "resource:///modules/FolioSeeThroughChild.sys.mjs", events: { DOMContentLoaded: {}, pageshow: {}, fullscreenchange: {} } },
       allFrames: false,
       matches: ["http://*/*", "https://*/*", "file://*/*", "moz-extension://*/*", "data:*"], // extension welcome pages, local files and data: pages too (2026-12-01: Proton welcome page = dark text on glass)
       safeForUntrustedWebProcess: true,  // it only edits its own page's styles and has no parent side to attack

@@ -1,6 +1,6 @@
 --- a/dom/base/Navigator.cpp
 +++ b/dom/base/Navigator.cpp
-@@ -30,6 +30,7 @@
+@@ -31,6 +31,7 @@
  #include "nsIXULAppInfo.h"
  #include "nsMimeTypeArray.h"
  #include "nsPluginArray.h"
@@ -26,7 +26,7 @@
  }
  
  namespace {
-@@ -2377,6 +2383,14 @@
+@@ -2375,6 +2381,14 @@
  /* static */
  bool Navigator::Webdriver() {
  #ifdef ENABLE_WEBDRIVER
@@ -34,7 +34,7 @@
 +  // then reports navigator.webdriver = true to every page, and Cloudflare's "confirm you're human" check loops forever
 +  // on it (ChatGPT, Discord, shops...). This is a real person's browser, not a test bot, so while Claude control is on
 +  // the flag stays hidden from websites. folio.ai.hideWebdriver = false restores Firefox's behaviour.
-+  if (Preferences::GetBool("folio.ai.control", false) &&
++  if (Preferences::GetBool("folio.ai.marionette", false) &&
 +      Preferences::GetBool("folio.ai.hideWebdriver", true)) {
 +    return false;
 +  }

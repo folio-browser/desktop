@@ -1,6 +1,6 @@
 --- a/services/settings/RemoteSettingsClient.sys.mjs
 +++ b/services/settings/RemoteSettingsClient.sys.mjs
-@@ -1074,6 +1074,11 @@
+@@ -1098,6 +1098,11 @@
     *   The collection metadata, that contains the signature payload.
     */
    async validateCollectionSignature(records, timestamp, metadata) {

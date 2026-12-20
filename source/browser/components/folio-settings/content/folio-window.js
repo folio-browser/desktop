@@ -113,6 +113,9 @@ const FolioScheme = {
     if (Services.prefs.getBoolPref("folio.seethrough.lightLook", false) !== chose) Services.prefs.setBoolPref("folio.seethrough.lightLook", chose);
   },
   init() {
+    // Claude in Folio: every browser window may start it (start() runs once); not gated on "most recent window",
+    // which is the welcome tour on a first run (2026-12-18)
+    try { ChromeUtils.importESModule("resource:///modules/FolioClaude.sys.mjs").FolioClaude.start(); } catch (e) { console.error("Folio Claude:", e); }
     this.apply();
     const obs = () => this.apply();
     Services.prefs.addObserver(this.PREF, obs);
@@ -145,7 +148,7 @@ const FolioSiteAddons = {
   init() {
     if (Services.wm.getMostRecentWindow("navigator:browser") === window) {
       try { ChromeUtils.importESModule("resource:///modules/FolioPages.sys.mjs").FolioPages.start(); } catch (e) { console.error("Folio Pages:", e); }
-      this.retire();
+      setTimeout(() => this.retire(), 5000); // one-time cleanup: never before the first frame (2026-12-16)
     }
   },
 };

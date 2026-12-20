@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>New Tab</title>
 <link rel="icon" type="image/svg+xml" href="chrome://branding/content/folio-mark.svg">
-<meta http-equiv="Content-Security-Policy" content="default-src chrome:; script-src chrome:; style-src chrome:; img-src chrome: data: blob: https:; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src chrome:; script-src chrome:; style-src chrome: blob:; img-src chrome: data: blob: https: page-icon:; object-src 'none'">
 <link rel="stylesheet" href="chrome://browser/content/folio-settings/folio-newtab.css">
 </head>
 <body>
@@ -15,8 +15,10 @@
 </main>
 <div id="menu" class="menu" hidden>
   <button id="menu-wallpaper" class="menu-item" type="button">Change wallpaper…</button>
+  <button id="menu-customize" class="menu-item" type="button">Customize…</button>
 </div>
 <input id="wallpaper-file" type="file" accept="image/*" hidden>
 <script src="chrome://browser/content/folio-settings/folio-newtab.js"></script>
+<script src="chrome://browser/content/folio-settings/folio-newtab-custom.js"></script>
 </body>
 </html>

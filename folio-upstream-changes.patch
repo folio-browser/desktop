@@ -42,6 +42,19 @@
      // This part is based on handleLinkClick.
      var where = lazy.BrowserUtils.whereToOpenLink(data);
      if (where == "current") {
+--- a/browser/app/desktop-launcher/moz.build
++++ b/browser/app/desktop-launcher/moz.build
+@@ -40,6 +40,10 @@
+ TEST_DIRS += ["tests/gtest", "tests/lib"]
+ LDFLAGS = ["-SUBSYSTEM:WINDOWS", "-ENTRY:wmainCRTStartup"]
+ USE_STATIC_MSVCRT = True
++# Folio (2026-12-18): no Control Flow Guard for this STATIC-CRT program. Cross-built (clang-cl + lld + xwin CRT), the static
++# CRT's startup table holds functions missing from the CFG table, so Windows kills it at start (0xC0000409,
++# FAST_FAIL_GUARD_ICALL_CHECK_FAILURE): every Windows update failed and Folio would not start after one.
++LDFLAGS += ["-guard:no"]
+ Program("desktop-launcher")
+ DisableStlWrapping()
+ DEFINES["FIREFOX_ICO"] = '"%s/%s/%s.ico"' % (
 --- a/browser/app/distribution/moz.build
 +++ b/browser/app/distribution/moz.build
 @@ -8,3 +8,11 @@
@@ -80,7 +93,18 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
-@@ -3941,3 +3943,319 @@
+@@ -3760,7 +3762,9 @@
+ #endif
+ 
+ // Turn on interaction measurements
+-pref("browser.places.interactions.enabled", true);
++// Folio (2026-12-16): off. It puts an interaction tracker in every page (view time, typing, scrolling into the history DB)
++// that no Folio feature reads; bench: -4 MB over 8 tabs.
++pref("browser.places.interactions.enabled", false);
+ 
+ // If the user has seen the Firefox View feature tour this value reflects
+ // the id of the last screen they saw and whether they completed the tour
+@@ -3994,3 +3998,328 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -179,6 +203,8 @@
 +pref("browser.newtabpage.activity-stream.widgets.focusTimer.enabled", false);
 +pref("folio.sidebar.hidden", false);
 +pref("folio.island", false); // Island layout: the top bar becomes a floating pill (sidebar stays)
++pref("folio.urlbar.float", "off"); // Floating address bar: off | typing (keyboard, new tab) | always (also on click)
++pref("folio.urlbar.float.newtab", true); // with floating on: Ctrl+T floats the bar over this page, Enter opens a new tab
 +pref("folio.hide.sidebartools", true);
 +pref("browser.download.useDownloadDir", false);  // ask where to save files by default
 +pref("browser.newtab.url", "about:folio-newtab");  // Folio's own new tab page
@@ -284,6 +310,13 @@
 +// Marionette (port 2828) + WebDriver BiDi (port 9222) run on this computer only, for Mozilla's firefox-mcp
 +// (Claude Code / Claude Desktop). remote/components/{Marionette,RemoteAgent}.sys.mjs read it.
 +pref("folio.ai.control", false);
++// Claude in Folio (2026-12-18): Folio's own MCP server (browser/modules/FolioClaude.sys.mjs), loopback + token, switched
++// in Settings > AI assistants. folio.ai.control (old switch) is migrated to it. folio.ai.marionette = the old
++// Marionette/BiDi path for experts (shows the striped robot); not in the UI.
++pref("folio.ai.claude", false);
++pref("folio.ai.port", 47821);
++pref("folio.ai.private", false);
++pref("folio.ai.marionette", false);
 +// While Claude control is on, websites are NOT told the browser is automated (navigator.webdriver stays false):
 +// otherwise Cloudflare's human check loops forever. dom/base/Navigator.cpp reads it. false = Firefox's behaviour.
 +pref("folio.ai.hideWebdriver", true);
@@ -427,9 +460,25 @@
    <box context="sidebar-context-menu" id="sidebar-container" hidden="true">
      <html:sidebar-main flex="1">
        <box id="vertical-tabs" slot="tabstrip" customizable="true" contextmenu="toolbar-context-menu"></box>
+--- a/browser/base/content/browser-development-helpers.js
++++ b/browser/base/content/browser-development-helpers.js
+@@ -8,10 +8,9 @@
+  */
+ 
+ var DevelopmentHelpers = {
+-  init() {
+-    this.quickRestart = this.quickRestart.bind(this);
+-    this.addRestartShortcut();
+-  },
++  // Folio: off. Folio is built without MOZILLA_OFFICIAL, so this shipped to everyone: Ctrl+Alt+R (Folio's "rotate split")
++  // restarted the whole browser, and File had "Restart (Developer)" (2026-12-20).
++  init() {},
+ 
+   quickRestart() {
+     Services.obs.notifyObservers(null, "startupcache-invalidate");
 --- a/browser/base/content/browser.js
 +++ b/browser/base/content/browser.js
-@@ -695,7 +695,10 @@
+@@ -705,7 +705,10 @@
  var gBrowserAllowScriptsToCloseInitialTabs = false;
  
  if (AppConstants.platform != "macosx") {
@@ -459,7 +508,7 @@
      // This is because when the DocShell loads an error page, the
 --- a/browser/base/content/browser-sets.inc.xhtml
 +++ b/browser/base/content/browser-sets.inc.xhtml
-@@ -189,6 +189,34 @@
+@@ -189,6 +189,39 @@
      <key id="key_openAddons" data-l10n-id="addons-shortcut-2" command="Tools:Addons" modifiers="accel,shift"/>
      <key id="openFileKb" data-l10n-id="file-open-shortcut" command="Browser:OpenFile"  modifiers="accel"/>
      <key id="key_savePage" data-l10n-id="save-page-shortcut" command="Browser:SavePage" modifiers="accel"/>
@@ -478,7 +527,12 @@
 +    <key id="key_folioSpace8" key="8" modifiers="alt" command="Folio:Space8" reserved="true"/>
 +    <key id="key_folioSpace9" key="9" modifiers="alt" command="Folio:Space9" reserved="true"/>
 +    <key id="key_folioSpace10" key="0" modifiers="alt" command="Folio:Space10" reserved="true"/>
-+    <key id="key_folioNewSpace" command="Folio:NewSpace" reserved="true"/>
++    <key id="key_folioNewSpace" key="n" modifiers="accel,alt" command="Folio:NewSpace" reserved="true"/>
++    <!-- 2026-12-16 (Sammy): manage the current space from the keyboard. Delete asks for a second press within 3 s. -->
++    <key id="key_folioRenameSpace" key="r" modifiers="accel,alt" command="Folio:RenameSpace" reserved="true"/>
++    <key id="key_folioSpaceIcon" key="i" modifiers="accel,alt" command="Folio:SpaceIcon" reserved="true"/>
++    <key id="key_folioSpaceColor" key="c" modifiers="accel,alt" command="Folio:SpaceColor" reserved="true"/>
++    <key id="key_folioDeleteSpace" key="d" modifiers="accel,alt,shift" command="Folio:DeleteSpace" reserved="true"/>
 +    <!-- Folio command bar (Arc's command bar), 2026-12-15. Ctrl+K: Firefox's own Ctrl+K (separate search box) has no default in Folio. -->
 +    <key id="key_folioCommandBar" key="K" modifiers="accel" command="Folio:CommandBar" reserved="true"/>
 +    <!-- Folio, from Zen: copy the page link (Ctrl+Shift+C), as Markdown (Ctrl+Alt+Shift+C), close all unpinned tabs, pin a tab, history -->
@@ -494,7 +548,7 @@
      <key id="printKb" data-l10n-id="print-shortcut" command="cmd_print"  modifiers="accel"/>
      <key id="key_close" data-l10n-id="close-shortcut" command="cmd_close" modifiers="accel" reserved="true"/>
      <key id="key_closeWindow" data-l10n-id="close-shortcut" command="cmd_closeWindow" modifiers="accel,shift" reserved="true"/>
-@@ -382,11 +410,7 @@
+@@ -382,11 +415,7 @@
      <key id="key_duplicateTab" command="Browser:DuplicateTab"/>
      <key id="key_copyTabURL" command="Browser:CopyTabURL"/>
  
@@ -555,7 +609,7 @@
    }
 --- a/browser/base/content/nsContextMenu.sys.mjs
 +++ b/browser/base/content/nsContextMenu.sys.mjs
-@@ -521,8 +521,10 @@
+@@ -531,8 +531,10 @@
      var shouldShow =
        this.onSaveableLink || isMailtoInternal || this.onPlainTextLink;
      var isWindowPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(window);
@@ -566,7 +620,7 @@
        lazy.ContextualIdentityService.getPublicIdentities().length;
      let showSplitViews = Services.prefs.getBoolPref(
        "browser.tabs.splitView.enabled"
-@@ -776,7 +778,9 @@
+@@ -786,7 +788,9 @@
      );
  
      // Send media URL (but not for canvas, since it's a big data: URL)
@@ -579,7 +633,7 @@
      var showViewImageInfo =
 --- a/browser/base/content/utilityOverlay.js
 +++ b/browser/base/content/utilityOverlay.js
-@@ -549,7 +549,17 @@
+@@ -545,7 +545,17 @@
  }
  
  function buildHelpMenu() {
@@ -645,7 +699,7 @@
      'blocked',
 --- a/browser/components/BrowserContentHandler.sys.mjs
 +++ b/browser/components/BrowserContentHandler.sys.mjs
-@@ -623,6 +623,28 @@
+@@ -633,6 +633,28 @@
        openPreferences(cmdLine);
        cmdLine.preventDefault = true;
      }
@@ -674,7 +728,7 @@
      if (cmdLine.handleFlag("silent", false)) {
        cmdLine.preventDefault = true;
      }
-@@ -865,12 +887,19 @@
+@@ -877,12 +899,19 @@
            case OVERRIDE_NEW_PROFILE:
              // New profile.
              gFirstRunProfile = true;
@@ -702,7 +756,7 @@
              break;
 --- a/browser/components/BrowserGlue.sys.mjs
 +++ b/browser/components/BrowserGlue.sys.mjs
-@@ -806,13 +806,23 @@
+@@ -827,13 +827,26 @@
      }
      this._windowsWereRestored = true;
  
@@ -718,8 +772,11 @@
      lazy.ExtensionsUI.init();
 +    for (const [name, step] of [
 +      ["PreonboardingSplash", () => lazy.PreonboardingSplash.maybeShowStartupSplash()],
-+      ["BrowserUsageTelemetry", () => lazy.BrowserUsageTelemetry.init()],
-+      ["SearchSERPTelemetry", () => lazy.SearchSERPTelemetry.init()],
++      // Folio (2026-12-16): with telemetry upload off (Folio's default) these two only cost: SERP telemetry ships its
++      // search-provider rules into every page process and watches every search page; usage telemetry counts for nobody.
++      // Bench: ~10 MB over 8 tabs and ~1 s CPU. They never ran in Folio before Dec 15 (an earlier step failed first).
++      ["BrowserUsageTelemetry", () => Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled", false) && lazy.BrowserUsageTelemetry.init()],
++      ["SearchSERPTelemetry", () => Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled", false) && lazy.SearchSERPTelemetry.init()],
 +      ["Interactions", () => lazy.Interactions.init()],
 +      ["PageDataService", () => lazy.PageDataService.init()],
 +    ]) {
@@ -757,7 +814,7 @@
     */
 --- a/browser/components/migration/ChromeMigrationUtils.sys.mjs
 +++ b/browser/components/migration/ChromeMigrationUtils.sys.mjs
-@@ -287,6 +287,9 @@
+@@ -300,6 +300,9 @@
          Opera: [["AppData", "Opera Software", "Opera Stable"]],
          "Opera GX": [["AppData", "Opera Software", "Opera GX Stable"]],
          Vivaldi: [["LocalAppData", "Vivaldi", "User Data"]],
@@ -766,8 +823,8 @@
 +        Helium: [["LocalAppData", "imput", "Helium", "User Data"]],
        },
        macosx: {
-         Brave: [
-@@ -304,14 +307,25 @@
+         Arc: [["ULibDir", "Application Support", "Arc", "User Data"]],
+@@ -318,14 +321,25 @@
          ],
          Opera: [["ULibDir", "Application Support", "com.operasoftware.Opera"]],
          Vivaldi: [["ULibDir", "Application Support", "Vivaldi"]],
@@ -795,7 +852,7 @@
  
            // If we're installed normally, we can look for Chromium installed
            // as a Snap on Ubuntu Linux by looking here.
-@@ -327,9 +341,20 @@
+@@ -341,9 +355,20 @@
          // Opera GX is not available on Linux.
          // Canary is not available on Linux.
  
@@ -821,7 +878,7 @@
      let options = SUB_DIRECTORIES[AppConstants.platform][chromeProjectName];
 --- a/browser/components/migration/ChromeProfileMigrator.sys.mjs
 +++ b/browser/components/migration/ChromeProfileMigrator.sys.mjs
-@@ -1362,6 +1362,28 @@
+@@ -1391,6 +1391,28 @@
  /**
   * Vivaldi migrator
   */
@@ -852,7 +909,7 @@
      return "vivaldi";
 --- a/browser/components/migration/MigrationUtils.sys.mjs
 +++ b/browser/components/migration/MigrationUtils.sys.mjs
-@@ -128,6 +128,12 @@
+@@ -133,6 +133,12 @@
        "moz-src:///browser/components/migration/ChromeProfileMigrator.sys.mjs",
      platforms: ["linux", "macosx", "win"],
    },
@@ -878,7 +935,7 @@
      "attribution",
 --- a/browser/components/preferences/config/account-sync.mjs
 +++ b/browser/components/preferences/config/account-sync.mjs
-@@ -854,7 +854,7 @@
+@@ -886,7 +886,7 @@
          id: "fxaAccountDisabled",
          control: "moz-fieldset",
          l10nId: "account-disabled-group",
@@ -887,8 +944,8 @@
          supportPage: "managed-browser-firefox",
          headingLevel: 2,
        },
-@@ -864,7 +864,7 @@
-     inProgress: true,
+@@ -895,7 +895,7 @@
+   account: {
      l10nId: "account-group-label2",
      headingLevel: 2,
 -    iconSrc: "chrome://browser/skin/preferences/mozilla-logo.svg",
@@ -898,7 +955,39 @@
        {
 --- a/browser/components/preferences/preferences.js
 +++ b/browser/components/preferences/preferences.js
-@@ -1199,8 +1199,24 @@
+@@ -566,7 +566,30 @@
+   });
+ }
+ 
+-document.addEventListener("DOMContentLoaded", init_all, { once: true });
++// Folio (2026-12-20, Sammy: "I don't want users to see the Firefox settings and get confused"): Folio has its own Settings.
++// Typed addresses, Firefox's own buttons and restored tabs all land on the matching Folio pane. Only a link inside Folio
++// Settings opens one of these pages (it sets folioOpenPrefs), and then only that page: no Firefox menu or search around it.
++const folioStay = (() => {
++  const top = window.browsingContext?.topChromeWindow;
++  if (!top?.FolioSidebar) {
++    return true;
++  }
++  const ok = top.folioOpenPrefs === true;
++  top.folioOpenPrefs = false;
++  if (ok) {
++    document.documentElement.setAttribute("folio-single", "true");
++    return true;
++  }
++  const PANES = [["sync", "sync"], ["searchResults", "looks"], ["search", "search"], ["privacy", "privacy"], ["password", "passwords"],
++    ["download", "downloads"], ["tabs", "tabsbrowsing"], ["access", "access"], ["lang", "languages"], ["permission", "perms"], ["ai", "ai"]];
++  const hash = document.location.hash.slice(1);
++  const pane = PANES.find(([k]) => hash.startsWith(k))?.[1];
++  document.location.replace("about:folio" + (pane ? "#" + pane : ""));
++  return false;
++})();
++if (folioStay) {
++  document.addEventListener("DOMContentLoaded", init_all, { once: true });
++}
+ 
+ function init_all() {
+   Preferences.forceEnableInstantApply();
+@@ -1173,8 +1196,24 @@
    element.setAttribute("searchkeywords", keywords.join(" "));
  }
  
@@ -926,7 +1015,7 @@
        .removeAttribute("hidden");
 --- a/browser/components/sessionstore/SessionSaver.sys.mjs
 +++ b/browser/components/sessionstore/SessionSaver.sys.mjs
-@@ -121,10 +121,18 @@
+@@ -137,10 +137,18 @@
    #wasIdle = false;
  
    constructor() {
@@ -997,7 +1086,7 @@
      let pref = this._cps2.getCachedByDomainAndName(aURI.spec, this.name, ctxt);
 --- a/browser/components/urlbar/content/UrlbarInputBase.mjs
 +++ b/browser/components/urlbar/content/UrlbarInputBase.mjs
-@@ -1831,6 +1831,15 @@
+@@ -1812,6 +1812,15 @@
     */
    // eslint-disable-next-line complexity
    pickResult({ result, event, element = null, browserId = null }) {
@@ -1040,7 +1129,7 @@
        "moz-src:///browser/components/urlbar/UrlbarProviderHeuristicFallback.sys.mjs",
 --- a/browser/components/urlbar/UrlbarUtils.sys.mjs
 +++ b/browser/components/urlbar/UrlbarUtils.sys.mjs
-@@ -1601,6 +1601,10 @@
+@@ -1611,6 +1611,10 @@
      type: "object",
      required: ["url"],
      properties: {
@@ -1142,7 +1231,7 @@
 \ No newline at end of file
 --- a/browser/locales/en-US/browser/migrationWizard.ftl
 +++ b/browser/locales/en-US/browser/migrationWizard.ftl
-@@ -44,6 +44,7 @@
+@@ -46,6 +46,7 @@
  migration-wizard-migrator-display-name-opera-gx = Opera GX
  migration-wizard-migrator-display-name-safari = Safari
  migration-wizard-migrator-display-name-vivaldi = Vivaldi
@@ -1227,13 +1316,16 @@
  const kHomePageIgnoreListId = "homepage-urls";
 --- a/browser/modules/moz.build
 +++ b/browser/modules/moz.build
-@@ -129,6 +129,20 @@
+@@ -129,6 +129,23 @@
      "FaviconLoader.sys.mjs",
      "FilterAdult.sys.mjs",
      "FirefoxBridgeExtensionUtils.sys.mjs",
 +    "FolioBangs.sys.mjs",
 +    "FolioBangsData.sys.mjs",
 +    "FolioBlocker.sys.mjs",
++    "FolioClaude.sys.mjs",
++    "FolioClaudeChild.sys.mjs",
++    "FolioClaudeParent.sys.mjs",
 +    "FolioCosmeticChild.sys.mjs",
 +    "FolioCosmeticParent.sys.mjs",
 +    "FolioPages.sys.mjs",
@@ -1260,7 +1352,7 @@
 +imply_option("MOZ_APP_UA_NAME", "Firefox")
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2386 @@
+@@ -1778,3 +1778,2605 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1321,6 +1413,7 @@
 +@media -moz-pref("folio.hide.newtab") { #vertical-tabs-newtab-button, #tabs-newtab-button, #new-tab-button { display: none !important; } }
 +@media -moz-pref("folio.hide.shadow") { #tabbrowser-tabbox { box-shadow: none !important; } }
 +@media -moz-pref("folio.hide.outline") { #tabbrowser-tabbox { outline: none !important; } }
++@media -moz-pref("folio.hide.linkaddress") { #statuspanel { visibility: hidden !important; } }
 +@media -moz-pref("folio.hide.gaps") { #tabbrowser-tabbox { margin: 0 !important; border-radius: 0 !important; } }
 +
 +/* ---- Folio: drag toolbar buttons anytime ---- */
@@ -1596,6 +1689,14 @@
 +.folio-dl-btn:hover { background: var(--folio-accent-soft); }
 +.folio-dl-actions { flex-wrap: wrap; }
 +.folio-dl-btn.folio-dl-danger { color: #ff8a8a; }
++/* Simple download card (2026-12-16): time left + speed on one line, then bar, size, chart, actions. */
++.folio-dl-now { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 2px; }
++.folio-dl-left { font-size: 18px; font-weight: 700; }
++.folio-dl-detail .folio-dl-bar { height: 5px; border-radius: 3px; }
++.folio-dl-btn.primary { background: var(--folio-accent); color: var(--folio-accent-ink, #10131a); border-color: transparent; font-weight: 600; }
++.folio-dl-btn.primary:hover { background: color-mix(in srgb, var(--folio-accent) 85%, #fff); }
++.folio-dl-btn.danger { color: #ff8a8a; }
++.folio-dl-btn.danger:hover { background: rgba(255, 90, 90, .18); }
 +.folio-dl-btn.folio-dl-danger:hover { background: rgba(255, 90, 90, .18); }
 +
 +/* ---- Folio Essentials: tiles with the site's own icon and color (folio-sidebar.js) ---- */
@@ -1913,6 +2014,8 @@
 +
 +/* ---- Accent on folders and spaces: both follow --folio-accent (the wallpaper's, or the space's own). ---- */
 +.folio-folder-icon { background-color: var(--folio-accent); }
++/* Light mode: a pale accent vanished on the pale sidebar; same mix as the folder's name. */
++:root[folio-light] .folio-folder-icon { background-color: color-mix(in srgb, var(--folio-accent) 55%, var(--folio-text)); }
 +.folio-folder-name { color: color-mix(in srgb, var(--folio-accent) 55%, var(--folio-text)); }
 +.folio-folder-head:hover { background: var(--folio-accent-soft); }
 +#folio-spaces .folio-space { color: color-mix(in srgb, var(--folio-accent) 70%, var(--folio-text)); }
@@ -2277,7 +2380,9 @@
 +/* ---- Folio: download progress ring on the sidebar's Downloads button (folio-sidebar.js watchDownloads) ---- */
 +#folio-side-downloads { position: relative; }
 +#folio-side-downloads[folio-dl-active]::before {
-+  content: ""; position: absolute; inset: 1px; border-radius: 50%; pointer-events: none;
++  /* A fixed circle centered on the button (2026-12-16, Sammy: on Windows the button is not square, so "inset" drew an
++     off-center oval around the icon). */
++  content: ""; position: absolute; width: 28px; height: 28px; top: 50%; left: 50%; translate: -50% -50%; border-radius: 50%; pointer-events: none;
 +  background: conic-gradient(var(--folio-accent) var(--folio-dl-progress, 0%), color-mix(in srgb, var(--folio-accent) 18%, transparent) 0);
 +  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
 +  transition: --folio-dl-progress 0.3s;
@@ -2457,7 +2562,9 @@
 +:root[folio-sidebar-icons] #folio-spaces .folio-space-add { margin: 0 !important; }
 +:root[folio-sidebar-icons] #folio-sidebar-bottom { flex-direction: column !important; align-items: center; gap: 4px; }
 +:root[folio-sidebar-icons] .folio-folder-head { justify-content: center; padding: 0 !important; }
-+:root[folio-sidebar-icons] .folio-folder-head > :not(:first-child) { display: none !important; }
++/* Both folder icons stay (closed / open swap by state, above). Keeping only the first child hid an OPEN folder's header
++   completely, because the first child is the closed icon (2026-12-20, Discord suzumio). Islands keep their site icons. */
++:root[folio-sidebar-icons] .folio-folder-head > :not(.folio-folder-icon, .folio-island-faces, .folio-folder-input) { display: none !important; }
 +:root[folio-sidebar-icons] #folio-sidebar-view { display: none !important; }
 +
 +/* ---- Folio: LIGHT mode (2026-11-24, Sammy: "I switched to light and our sidebar was still dark") ----
@@ -3203,28 +3310,6 @@
 +#tabbrowser-tabpanels[splitview] .split-view-panel[column="2"] { order: 3; }
 +#tabbrowser-tabpanels[splitview] .split-view-panel[column="3"] { order: 4; }
 +#folio-split-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
-+#folio-split-layer > .folio-split-target,
-+#folio-split-layer > .folio-split-zone { position: fixed; opacity: 0; border-radius: 12px; box-sizing: border-box;
-+  transition: left .16s cubic-bezier(.2,.8,.2,1), top .16s cubic-bezier(.2,.8,.2,1), width .16s cubic-bezier(.2,.8,.2,1),
-+    height .16s cubic-bezier(.2,.8,.2,1), opacity .14s ease; }
-+#folio-split-layer > .folio-split-target { outline: 2px solid color-mix(in srgb, var(--folio-accent, #7aa2f7) 55%, transparent); outline-offset: -2px; }
-+#folio-split-layer > .folio-split-zone { display: flex; align-items: center; justify-content: center;
-+  background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 24%, transparent);
-+  border: 2px solid var(--folio-accent, #7aa2f7); color: var(--folio-accent, #7aa2f7);
-+  backdrop-filter: blur(6px); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
-+#folio-split-layer > .folio-split-zone > svg { padding: 12px; border-radius: 999px; background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 18%, rgba(0,0,0,.35));
-+  transition: transform .18s cubic-bezier(.2,.8,.2,1); }
-+#folio-split-layer > .folio-split-zone[side="left"] > svg { transform: rotate(180deg); }
-+#folio-split-layer > .folio-split-zone[side="top"] > svg { transform: rotate(-90deg); }
-+#folio-split-layer > .folio-split-zone[side="bottom"] > svg { transform: rotate(90deg); }
-+#folio-split-layer > .on { opacity: 1; }
-+#folio-split-layer > .folio-split-ghost { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 8px; max-width: 260px;
-+  padding: 7px 12px 7px 9px; border-radius: 10px; background: rgba(20,20,24,.88); color: #fff; font: menu; font-size: 12.5px;
-+  box-shadow: 0 8px 28px rgba(0,0,0,.35); border: 1px solid color-mix(in srgb, var(--folio-accent, #7aa2f7) 45%, transparent);
-+  opacity: 0; transition: opacity .12s ease; }
-+#folio-split-layer > .folio-split-ghost.on { opacity: 1; }
-+#folio-split-layer > .folio-split-ghost > img { width: 16px; height: 16px; flex: none; }
-+#folio-split-layer > .folio-split-ghost > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +/* The grip: a small pill at the top edge of each pane. */
 +#folio-split-layer > .folio-split-grip { position: fixed; pointer-events: auto; width: 44px; height: 14px; margin-left: -22px;
 +  display: flex; align-items: center; justify-content: center; cursor: grab; }
@@ -3647,6 +3732,241 @@
 +.folio-cmd-label { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 +@keyframes folio-cmd-in { from { opacity: 0; transform: translateY(-8px) scale(0.985); } }
 +@media (prefers-reduced-motion: reduce) { .folio-cmd, .folio-cmd-card { animation: none !important; } }
++
++/* ---- "Folio has been updated" moment (2026-12-15): drawn green check, then the changelog opens ---- */
++.folio-updated { position: fixed; inset: 0; z-index: 2147483002; display: grid; place-items: center; pointer-events: auto;
++  background: rgb(0 0 0 / 0.22); animation: folio-wn-fade 220ms ease both; }
++.folio-updated.closing { animation: folio-wn-fade 300ms ease reverse both; }
++.folio-updated-card { display: grid; justify-items: center; gap: 6px; padding: 28px 40px 24px; border-radius: 22px;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white); color: var(--folio-text, #eee);
++  box-shadow: 0 30px 90px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.08);
++  animation: folio-updated-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
++.folio-updated-check svg { display: block; }
++.folio-updated-check circle { stroke: #3ccf74; stroke-width: 3; stroke-dasharray: 145; stroke-dashoffset: 145;
++  animation: folio-updated-draw 600ms 150ms cubic-bezier(0.65, 0, 0.35, 1) forwards; }
++.folio-updated-check path { stroke: #3ccf74; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
++  stroke-dasharray: 40; stroke-dashoffset: 40; animation: folio-updated-draw 380ms 650ms cubic-bezier(0.65, 0, 0.35, 1) forwards; }
++.folio-updated-check { width: 56px; height: 56px; margin-bottom: 8px; animation: folio-updated-glow 900ms 900ms ease-out both; border-radius: 50%; }
++.folio-updated-title { font-size: 19px; font-weight: 650; animation: folio-updated-rise 420ms 450ms ease-out both; }
++.folio-updated-sub { font-size: 13px; color: var(--folio-muted, #aaa); animation: folio-updated-rise 420ms 560ms ease-out both; }
++.folio-updated-made { font-size: 11.5px; color: var(--folio-muted, #aaa); opacity: .8; margin-top: 2px; animation: folio-updated-rise 420ms 700ms ease-out both; }
++@keyframes folio-updated-draw { to { stroke-dashoffset: 0; } }
++@keyframes folio-updated-pop { from { opacity: 0; transform: scale(0.86); } }
++@keyframes folio-updated-rise { from { opacity: 0; transform: translateY(6px); } }
++@keyframes folio-updated-glow { 0% { box-shadow: 0 0 0 0 rgb(60 207 116 / 0.45); } 100% { box-shadow: 0 0 0 22px rgb(60 207 116 / 0); } }
++@media (prefers-reduced-motion: reduce) { .folio-updated, .folio-updated-card, .folio-updated-check, .folio-updated-check *, .folio-updated-title, .folio-updated-sub, .folio-updated-made { animation-duration: 1ms !important; animation-delay: 0ms !important; } }
++
++/* ---- Archived tabs view: when to archive (2026-12-15) ---- */
++.folio-archive-when { display: flex; gap: 6px; padding: 4px 10px 10px; }
++.folio-archive-when > button { all: unset; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-align: center; padding: 6px 2px; border-radius: 9px; font-size: 12px;
++  background: rgb(var(--folio-ink, 255 255 255) / 0.06); color: var(--folio-text, #eee); }
++.folio-archive-when > button.on { background: color-mix(in srgb, var(--folio-accent, #8b7dfb) 40%, transparent); }
++.folio-archive-when > button:hover:not(.on) { background: rgb(var(--folio-ink, 255 255 255) / 0.1); }
++
++/* ---- Folio's CSS editor (2026-12-15) ---- */
++.folio-css-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
++.folio-css-title { flex: 1; font-weight: 650; font-size: 14px; }
++.folio-css-switch { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--folio-muted, #aaa); }
++.folio-css-switch > input { accent-color: var(--folio-accent, #8b7dfb); }
++.folio-css-close { all: unset; font-size: 20px; padding: 0 6px; color: var(--folio-muted, #aaa); }
++.folio-css-area { flex: 1; resize: none; border: 0; outline: 0; padding: 12px 16px; background: rgb(0 0 0 / 0.22); color: inherit;
++  font: 13px/1.55 ui-monospace, "JetBrains Mono", monospace; tab-size: 2; }
++
++/* ---- Folio: floating address bar (0.4.1b, folio-drag.js FolioFloat; pref folio.urlbar.float) ----
++   The bar is lifted into the top layer and centered over the page, a little above the middle (like Spotlight / Zen).
++   Its slot keeps its height so the sidebar doesn't move; the page dims behind it; the results drop straight under it. */
++:root[folio-float] #urlbar-container { min-height: var(--folio-float-slot, 32px); }
++:root[folio-float] #urlbar:popover-open {
++  position: fixed !important;
++  inset: auto !important;
++  left: var(--folio-float-x) !important;
++  top: var(--folio-float-y) !important;
++  width: var(--folio-float-w) !important;
++  max-width: none !important;
++  height: auto !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  border: 0 !important;
++  background: none !important;
++  overflow: visible !important;
++  color: var(--toolbar-field-focus-color, var(--toolbar-field-text-color));
++  --urlbar-height: 52px;
++  --urlbar-min-height: 52px;
++  min-height: 52px !important;
++  font-size: 1.12em;
++  animation: folio-float-in 200ms cubic-bezier(0.2, 0, 0, 1);
++}
++:root[folio-float] #urlbar:popover-open > .urlbar-input-container { padding-inline: 14px !important; }
++:root[folio-float] #urlbar:popover-open > .urlbar-background {
++  border-radius: 16px !important;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white) !important;
++  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1) !important;
++  outline: none !important;
++}
++:root[folio-float][folio-float] .urlbarView:popover-open {
++  position-anchor: --urlbar-anchor !important;
++  position-area: block-end center !important;
++  justify-self: stretch !important;
++  inset-inline: 0 !important;
++  width: auto !important;
++  min-width: var(--folio-float-w) !important;
++  margin-top: 10px !important;
++  border-radius: 16px;
++  max-height: calc(100vh - var(--folio-float-y) - 90px) !important;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white) !important;
++  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.08) !important;
++  animation: folio-results-in 160ms cubic-bezier(0.2, 0, 0, 1);
++}
++#folio-float-scrim { display: none; }
++:root[folio-float] #folio-float-scrim {
++  display: block;
++  position: fixed;
++  inset: 0;
++  z-index: 2147483000;
++  background: rgba(0, 0, 0, 0.38);
++  animation: folio-float-fade 200ms ease-out;
++}
++:root[folio-float-closing] #urlbar:popover-open { animation: folio-float-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards; }
++:root[folio-float-closing] #folio-float-scrim { animation: folio-float-fade-out 160ms ease-in forwards; }
++:root[folio-float-closing] .urlbarView:popover-open { display: none !important; }
++@keyframes folio-float-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
++@keyframes folio-float-out { to { opacity: 0; transform: translateY(6px) scale(0.98); } }
++@keyframes folio-float-fade { from { opacity: 0; } }
++@keyframes folio-float-fade-out { to { opacity: 0; } }
++@media (prefers-reduced-motion: reduce) {
++  :root[folio-float] #urlbar:popover-open, :root[folio-float] #folio-float-scrim { animation: none !important; }
++}
++/* Floating: the bar and its results are two separate cards, so Firefox's joined background (clipped shadow, square
++   bottom corners, the ring around the input) is switched off; otherwise the shadow showed as a hard grey rectangle. */
++:root[folio-float] #urlbar:popover-open > .urlbar-background {
++  clip-path: none !important;
++  inset: 0 !important;
++  border: 0 !important;
++  border-radius: 16px !important;
++}
++:root[folio-float] #urlbar:popover-open > .urlbar-input-container {
++  margin: 0 !important;
++  padding-block: 0 !important;
++  outline: none !important;
++  min-height: 52px;
++}
++:root[folio-float] .urlbarView-background { display: none !important; }
++:root:is([folio-float="newtab"], [folio-float="page"]) #urlbar:popover-open #page-action-buttons { display: none !important; }
++:root[folio-island][folio-float] #navigator-toolbox { opacity: 0 !important; pointer-events: none !important; transition: opacity 150ms ease !important; }
++
++/* ---- Link address in the corner (2026-12-20, Discord suzumio): Firefox's grey system box -> a small chip in Folio's colors,
++   off the window edge. Settings > Look and Feel > Page card hides it (folio.hide.linkaddress, rule near the top). ---- */
++#statuspanel:not([hidden]) { padding: 2em 8px 8px !important; }
++#statuspanel > #statuspanel-label {
++  margin: 0 !important; padding: 4px 10px !important; border: none !important; border-radius: 8px !important;
++  font-size: 12px; color: var(--folio-text, #f1f1f4) !important; background-color: var(--folio-panel-bg, #1c1c22) !important;
++  box-shadow: 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1), 0 4px 14px rgb(0 0 0 / 0.28);
++}
++
++/* ---- Dragging tabs + tiling motion (FolioTabDrag, FolioRowMotion, FolioSplit, 2026-12-20) ---- */
++.folio-drag-hole { visibility: hidden !important; transition: none !important; }
++:root[folio-tab-drag], :root[folio-tab-drag] * { cursor: grabbing !important; }
++:root[folio-tab-drag] .folio-folder-body { overflow: visible; }
++/* A floating copy of a row (its look is copied onto it by the script). */
++#folio-split-layer > .folio-row-float { position: fixed; display: flex; margin: 0 !important; box-sizing: border-box; overflow: hidden;
++  min-width: 0; transition: none; z-index: 5; }
++.folio-row-float > .folio-side-tab-title { flex: 1 1 0; min-width: 0; }
++#folio-split-layer > .folio-row-lift { left: 0; top: 0; will-change: transform; transform-origin: 14% 50%; background: color-mix(in srgb, var(--folio-accent, #9d8cff) 22%, var(--folio-panel-bg, #24222a)) !important;
++  color: var(--folio-text, #f1f1f4) !important; box-shadow: 0 10px 28px rgb(0 0 0 / 0.34), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1); transition: opacity 0.16s ease; }
++/* Resting on a tab or folder: it opens up to take the tab in. */
++.folio-side-tab, .folio-folder-head, .folio-split-row { transition-property: height, opacity, margin, box-shadow, background-color, scale; transition-duration: 0.18s; }
++.folio-drop-into { background: color-mix(in srgb, var(--folio-accent) 26%, transparent) !important; box-shadow: inset 0 0 0 2px var(--folio-accent) !important; }
++/* Panes on the move: nothing inside takes the pointer, the gap shows Folio's own background. */
++:root[folio-tiling-now] .folio-split-grip { opacity: 0 !important; }
++:root[folio-tiling-now] #tabbrowser-tabpanels { pointer-events: none; }
++:root[folio-tiling-now] #tabbrowser-tabpanels > * { overflow: visible !important; }
++.folio-tile { position: fixed; box-sizing: border-box; overflow: hidden; border-radius: 10px; z-index: 2; contain: strict; }
++.folio-tile > canvas { position: absolute; left: 0; top: 0; }
++.folio-tile-old { z-index: 1; }
++.folio-tile-new { background: var(--folio-panel-bg, #24222a); box-shadow: inset 0 0 0 2px var(--folio-accent); display: flex; align-items: center; justify-content: center;  }
++:root[folio-seethrough] .folio-tile-new, :root[folio-seethrough] .folio-tile-pick { background: color-mix(in srgb, var(--folio-panel-bg, #24222a) 62%, transparent); }
++.folio-tile-new::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--folio-accent); pointer-events: none; }
++.folio-tile-id { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; max-width: 80%; padding: 9px 14px; border-radius: 12px;
++  background: color-mix(in srgb, var(--folio-panel-bg, #1c1c22) 92%, transparent); color: var(--folio-text, #f1f1f4); font: menu; font-size: 13px; box-shadow: 0 6px 22px rgb(0 0 0 / 0.28); }
++.folio-tile-id > img { width: 18px; height: 18px; flex: none; }
++.folio-tile-id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++/* Picker */
++.folio-tile-pick { pointer-events: auto; background: var(--folio-panel-bg, #24222a); color: var(--folio-text, #f1f1f4); display: flex; align-items: center; justify-content: center; padding: 16px;
++  box-shadow: inset 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1);  }
++.folio-pick { width: min(400px, 100%); max-height: min(460px, 100%); display: flex; flex-direction: column; gap: 10px; font: menu; font-size: 13px; }
++.folio-pick-top { display: flex; align-items: center; gap: 8px; }
++.folio-pick-input { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 12px; border: none; border-radius: 10px; font: inherit; font-size: 14px; color: inherit;
++  background: rgb(var(--folio-ink, 255 255 255) / 0.08); outline: none; }
++.folio-pick-input:focus { box-shadow: 0 0 0 2px var(--folio-accent); }
++.folio-pick-sides { display: flex; gap: 2px; }
++.folio-pick-side { appearance: none; width: 30px; height: 30px; padding: 0; border: none; border-radius: 8px; background: transparent; display: flex; align-items: center; justify-content: center; opacity: 0.55; }
++.folio-pick-side:hover { opacity: 1; background: rgb(var(--folio-ink, 255 255 255) / 0.08); }
++.folio-pick-side[selected] { opacity: 1; background: var(--folio-accent-soft); }
++.folio-pick-side > i { width: 16px; height: 13px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 3px; color: var(--folio-text, #f1f1f4); background: linear-gradient(currentColor, currentColor) no-repeat; }
++.folio-pick-side[data-side="left"] > i { background-size: 45% 100%; background-position: left; }
++.folio-pick-side[data-side="right"] > i { background-size: 45% 100%; background-position: right; }
++.folio-pick-side[data-side="top"] > i { background-size: 100% 48%; background-position: top; }
++.folio-pick-side[data-side="bottom"] > i { background-size: 100% 48%; background-position: bottom; }
++.folio-pick-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
++.folio-pick-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 9px; flex: none; }
++.folio-pick-row[selected] { background: color-mix(in srgb, var(--folio-accent) 26%, transparent); }
++.folio-pick-row > img { width: 16px; height: 16px; flex: none; -moz-context-properties: fill; fill: currentColor; }
++.folio-pick-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++
++/* Three in a grid: the big pane can sit on any side (folio.split.layout = grid | grid-top | grid-left | grid-right). Two = side by side. */
++#tabbrowser-tabpanels[splitview][folio-split="grid"]:not(:has(> .split-view-panel-active[column="2"])) > .split-view-panel-active { grid-row: 1 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="top"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 2 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="top"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="1"] { grid-area: 2 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="top"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="2"] { grid-area: 2 / 2 / 3 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="left"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="left"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="1"] { grid-area: 1 / 2 / 2 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="left"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="2"] { grid-area: 2 / 2 / 3 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="right"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 2 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="right"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="1"] { grid-area: 2 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="right"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="2"] { grid-area: 1 / 2 / 3 / 3 !important; }
++/* Four in a row of 230 px: icons only, a name would be one letter. */
++.folio-split-row:has(> :nth-child(4)) .folio-side-tab-title { display: none; }
++.folio-split-row:has(> :nth-child(4)) .folio-side-tab { justify-content: center; padding-inline: 4px; }
++/* Compact: the floating sidebar steps aside while a tab is held over the page. */
++:root[folio-tab-drag][folio-tiling-now][folio-sidebar-hidden][folio-peek] #folio-sidebar#folio-sidebar { opacity: 0 !important; transition: opacity 0.16s ease !important; }
++/* Dragging over the page: the four places of the pane under the pointer. */
++.folio-places { position: fixed; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; border-radius: 10px; box-sizing: border-box; overflow: hidden;
++  background: rgb(0 0 0 / 0.16); }
++.folio-places.on { opacity: 1; }
++.folio-place { position: absolute; width: 52px; height: 52px; margin: -26px; display: flex; align-items: center; justify-content: center; border-radius: 16px;
++  background: color-mix(in srgb, var(--folio-panel-bg, #1c1c22) 94%, transparent); color: var(--folio-text, #f1f1f4); box-shadow: 0 6px 20px rgb(0 0 0 / 0.3), 0 0 0 1.5px color-mix(in srgb, var(--folio-text, #f1f1f4) 45%, transparent);
++  transition: scale 0.18s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.14s ease; }
++.folio-place > svg { width: 24px; height: 24px; }
++.folio-place[data-side="left"] { left: 11%; top: 50%; }
++.folio-place[data-side="right"] { left: 89%; top: 50%; }
++.folio-place[data-side="top"] { left: 50%; top: 13%; }
++.folio-place[data-side="bottom"] { left: 50%; top: 87%; }
++.folio-place[data-side="left"] > svg { rotate: 180deg; }
++.folio-place[data-side="top"] > svg { rotate: -90deg; }
++.folio-place[data-side="bottom"] > svg { rotate: 90deg; }
++.folio-places[side] > .folio-place { opacity: 0.8; }
++.folio-places[side="left"] > .folio-place[data-side="left"],
++.folio-places[side="right"] > .folio-place[data-side="right"],
++.folio-places[side="top"] > .folio-place[data-side="top"],
++.folio-places[side="bottom"] > .folio-place[data-side="bottom"]
++ { opacity: 1; scale: 1.18; background: var(--folio-accent, #7aa2f7); color: var(--folio-on-accent, #16161a); }
++.folio-place-zone { position: absolute; box-sizing: border-box; border-radius: 10px; opacity: 0; inset: 0 50% 0 0; transition: opacity 0.12s ease;
++  background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 46%, transparent); border: 3px solid var(--folio-accent, #7aa2f7); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(0 0 0 / 0.2); }
++.folio-places[side] > .folio-place-zone { opacity: 1; }
++.folio-places[side="right"] > .folio-place-zone { inset: 0 0 0 50%; }
++.folio-places[side="top"] > .folio-place-zone { inset: 0 0 50% 0; }
++.folio-places[side="bottom"] > .folio-place-zone { inset: 50% 0 0 0; }
++#folio-split-layer > .folio-grip-chip { position: fixed; left: 0; top: 0; max-width: 240px; will-change: transform; }
++.folio-tile-lit { background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 46%, var(--folio-panel-bg, #24222a)); box-shadow: inset 0 0 0 3px var(--folio-accent, #7aa2f7); }
+--- a/browser/themes/shared/preferences/preferences.css
++++ b/browser/themes/shared/preferences/preferences.css
+@@ -1158,3 +1158,6 @@
+     grid-template-columns: 1fr;
+   }
+ }
++
++/* Folio: opened from Folio Settings = this one page only (preferences.js, folio-single). */
++:root[folio-single] :is(#categories, #searchInput, .sticky-inner-container > search-container, #nav-separator) { display: none !important; }
 --- a/browser/themes/shared/sidebar/firefox.svg
 +++ b/browser/themes/shared/sidebar/firefox.svg
 @@ -1,6 +1,5 @@
@@ -3666,11 +3986,11 @@
  #if MOZ_UPDATER
  [AppUpdate]
 -URL=https://@MOZ_APPUPDATE_HOST@/update/6/%PRODUCT%/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/%LOCALE%/%CHANNEL%/%OS_VERSION%/%SYSTEM_CAPABILITIES%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/update.xml
-+URL=https://folio-browser.github.io/update/%CHANNEL%/%BUILD_TARGET%/update.xml
++URL=https://folio-browser.github.io/update/%CHANNEL%/%BUILD_TARGET%/%BUILD_ID%/update.xml
  #endif
 --- a/build/moz.configure/android-sdk.configure
 +++ b/build/moz.configure/android-sdk.configure
-@@ -240,10 +240,14 @@
+@@ -234,10 +234,14 @@
  # Emulator
  @depends(android_sdk_root, android_os_info, want_bootstrap, avd_manifest)
  @checking("for Android emulator")
@@ -3685,7 +4005,7 @@
      return _ensure_android_package(
          package_relative_path=prefix,
          sdk_root=sdk_root,
-@@ -373,7 +377,9 @@
+@@ -366,7 +370,9 @@
  
  check_android_tools("zipalign", android_build_tools)
  check_android_tools("adb", android_platform_tools)
@@ -3698,7 +4018,7 @@
  set_config("ANDROID_BUILD_TOOLS_VERSION", android_sdk_version.build_tools_version)
 --- a/build/pgo/index.html
 +++ b/build/pgo/index.html
-@@ -214,7 +214,7 @@
+@@ -230,7 +230,7 @@
      ),
      new Item(
        "http://localhost:8000/index.html?startAutomatically=true",
@@ -3709,7 +4029,7 @@
      new Item(
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1127,6 +1127,7 @@
+@@ -1126,6 +1126,7 @@
   "etp_engine",
   "nserror",
   "nsstring",
@@ -3719,7 +4039,7 @@
   "xpcom",
 --- a/dom/base/Navigator.cpp
 +++ b/dom/base/Navigator.cpp
-@@ -30,6 +30,7 @@
+@@ -31,6 +31,7 @@
  #include "nsIXULAppInfo.h"
  #include "nsMimeTypeArray.h"
  #include "nsPluginArray.h"
@@ -3745,7 +4065,7 @@
  }
  
  namespace {
-@@ -2377,6 +2383,14 @@
+@@ -2375,6 +2381,14 @@
  /* static */
  bool Navigator::Webdriver() {
  #ifdef ENABLE_WEBDRIVER
@@ -3753,7 +4073,7 @@
 +  // then reports navigator.webdriver = true to every page, and Cloudflare's "confirm you're human" check loops forever
 +  // on it (ChatGPT, Discord, shops...). This is a real person's browser, not a test bot, so while Claude control is on
 +  // the flag stays hidden from websites. folio.ai.hideWebdriver = false restores Firefox's behaviour.
-+  if (Preferences::GetBool("folio.ai.control", false) &&
++  if (Preferences::GetBool("folio.ai.marionette", false) &&
 +      Preferences::GetBool("folio.ai.hideWebdriver", true)) {
 +    return false;
 +  }
@@ -3884,7 +4204,7 @@
    }
 --- a/dom/workers/RuntimeService.cpp
 +++ b/dom/workers/RuntimeService.cpp
-@@ -2100,7 +2100,8 @@
+@@ -2101,7 +2101,8 @@
  }
  
  uint32_t RuntimeService::ClampedHardwareConcurrency(bool aRFPHardcoded,
@@ -3894,7 +4214,7 @@
    // The Firefox Hardware Report says 34% of Firefox users have exactly 4 cores.
    // When the resistFingerprinting pref is set, we want to blend into the crowd
    // so spoof navigator.hardwareConcurrency = 4 to reduce user uniqueness. On
-@@ -2137,6 +2138,12 @@
+@@ -2138,6 +2139,12 @@
      (void)unclampedHardwareConcurrency.compareExchange(0, numberOfProcessors);
    }
  
@@ -3942,7 +4262,7 @@
  StorageManager* WorkerNavigator::Storage() {
 --- a/gfx/thebes/gfxFcPlatformFontList.cpp
 +++ b/gfx/thebes/gfxFcPlatformFontList.cpp
-@@ -2549,6 +2549,10 @@
+@@ -2560,6 +2560,10 @@
                   : FontVisibility::User;
    cacheKey.Append(':');
    cacheKey.AppendInt(int(vis));
@@ -4039,7 +4359,7 @@
    bool IsVisibleToCSS(const mozilla::fontlist::Family& aFamily,
 --- a/layout/base/nsPresContext.cpp
 +++ b/layout/base/nsPresContext.cpp
-@@ -3161,6 +3161,27 @@
+@@ -3159,6 +3159,27 @@
    return Document()->CookieJarSettings();
  }
  
@@ -4094,7 +4414,7 @@
  #  if defined(XP_LINUX) && defined(MADV_FREE)
 --- a/modules/libpref/init/StaticPrefList.yaml
 +++ b/modules/libpref/init/StaticPrefList.yaml
-@@ -18456,6 +18456,13 @@
+@@ -18583,6 +18583,13 @@
    value: false
    mirror: always
  
@@ -4138,7 +4458,7 @@
 +        // Folio (2026-11-27): Settings > Privacy and security > "Let Claude control Folio" turns this on at the next
 +        // start, with no command-line flags (same on Linux and Windows). Off by default; the striped robot address bar
 +        // shows while it is on. RemoteAgent.sys.mjs reads the same pref for WebDriver BiDi.
-+        if (!this.enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++        if (!this.enabled && Services.prefs.getBoolPref("folio.ai.marionette", false)) {
 +          this.enabled = true;
 +        }
  
@@ -4151,7 +4471,7 @@
      }
  
 +    // Folio: "Let Claude control Folio" (folio.ai.control) starts WebDriver BiDi on its default port too (see Marionette).
-+    if (!enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++    if (!enabled && Services.prefs.getBoolPref("folio.ai.marionette", false)) {
 +      enabled = true;
 +      this.folioOnlyFromPref = true;
 +    }
@@ -4174,7 +4494,7 @@
          e
 --- a/services/settings/RemoteSettingsClient.sys.mjs
 +++ b/services/settings/RemoteSettingsClient.sys.mjs
-@@ -1074,6 +1074,11 @@
+@@ -1098,6 +1098,11 @@
     *   The collection metadata, that contains the signature payload.
     */
    async validateCollectionSignature(records, timestamp, metadata) {
@@ -4706,6 +5026,19 @@
  };
  
  /**
+--- a/toolkit/components/maintenanceservice/moz.build
++++ b/toolkit/components/maintenanceservice/moz.build
+@@ -35,6 +35,10 @@
+ ]
+ 
+ USE_STATIC_MSVCRT = True
++# Folio (2026-12-18): no Control Flow Guard for this STATIC-CRT program. Cross-built (clang-cl + lld + xwin CRT), the static
++# CRT's startup table holds functions missing from the CFG table, so Windows kills it at start (0xC0000409,
++# FAST_FAIL_GUARD_ICALL_CHECK_FAILURE): every Windows update failed and Folio would not start after one.
++LDFLAGS += ["-guard:no"]
+ 
+ if CONFIG["CC_TYPE"] == "clang-cl":
+     WIN32_EXE_LDFLAGS += ["-ENTRY:wmainCRTStartup"]
 --- a/toolkit/components/resistfingerprinting/FontVisibilityProvider.cpp
 +++ b/toolkit/components/resistfingerprinting/FontVisibilityProvider.cpp
 @@ -112,3 +112,46 @@
@@ -5393,6 +5726,19 @@
  elif CONFIG["MOZ_UPDATE_CHANNEL"] in (
      "nightly",
      "aurora",
+--- a/toolkit/mozapps/update/updater/updater-common.build
++++ b/toolkit/mozapps/update/updater/updater-common.build
+@@ -42,6 +42,10 @@
+     DEFINES["UNICODE"] = True
+     DEFINES["_UNICODE"] = True
+     USE_STATIC_MSVCRT = True
++    # Folio (2026-12-18): no Control Flow Guard for this STATIC-CRT program. Cross-built (clang-cl + lld + xwin CRT), the static
++    # CRT's startup table holds functions missing from the CFG table, so Windows kills it at start (0xC0000409,
++    # FAST_FAIL_GUARD_ICALL_CHECK_FAILURE): every Windows update failed and Folio would not start after one.
++    LDFLAGS += ["-guard:no"]
+ 
+     # Pick up nsWindowsRestart.cpp
+     LOCAL_INCLUDES += [
 --- a/toolkit/mozapps/update/UpdateService.sys.mjs
 +++ b/toolkit/mozapps/update/UpdateService.sys.mjs
 @@ -5498,6 +5498,16 @@
@@ -5414,7 +5760,7 @@
  
 --- a/toolkit/themes/shared/aboutNetError.css
 +++ b/toolkit/themes/shared/aboutNetError.css
-@@ -353,3 +353,26 @@
+@@ -346,3 +346,26 @@
      background-position-x: right;
    }
  }
@@ -5444,13 +5790,13 @@
 --- a/toolkit/themes/shared/desktop-jar.inc.mn
 +++ b/toolkit/themes/shared/desktop-jar.inc.mn
 @@ -157,6 +157,7 @@
+   skin/classic/global/icons/shaft-arrow-right.svg          (../../shared/icons/shaft-arrow-right.svg)
    skin/classic/global/icons/warning-fill-12.svg            (../../shared/icons/warning-fill-12.svg)
    skin/classic/global/illustrations/about-license.svg      (../../shared/illustrations/about-license.svg)
-   skin/classic/global/illustrations/security-error.svg     (../../shared/illustrations/security-error.svg)
 +  skin/classic/global/illustrations/folio-mark.svg     (../../shared/illustrations/folio-mark.svg)
    skin/classic/global/illustrations/shield-check.svg       (../../shared/illustrations/shield-check.svg)
    skin/classic/global/illustrations/shield-alert.svg       (../../shared/illustrations/shield-alert.svg)
-   skin/classic/global/illustrations/no-connection.svg      (../../shared/illustrations/no-connection.svg)
+   skin/classic/global/illustrations/kit-concerned.svg      (../../shared/illustrations/kit-concerned.svg)
 --- a/toolkit/themes/shared/illustrations/kit-concerned.svg
 +++ b/toolkit/themes/shared/illustrations/kit-concerned.svg
 @@ -1,4 +1,12 @@

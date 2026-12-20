@@ -9,9 +9,17 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
   #on = false;
   #timer = 0;
   #obs = null;
+  // Base-color sweep: one full pass per page, then only what the page adds (2026-12-16: re-walking 4000 elements on
+  // every mutation cost Beta 3 ~45 MB and +11% CPU on busy pages vs Dec 4).
+  #swept = false;
+  #hasBase = false; // only pages with a page color to clear collect added nodes at all
+  #cleared = 0;
+  #added = new Set();
+  #overflow = false;
   #lightSheet = false;
 
   handleEvent(event) {
+    if (event.type === "fullscreenchange") { this.#unclearFullscreen(); return; }
     if (event.type === "DOMContentLoaded" || event.type === "pageshow") this.#sync();
   }
 
@@ -38,7 +46,27 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     if (want) {
       this.#scan();
       const win = this.contentWindow;
-      this.#obs = new win.MutationObserver(() => this.#queue());
+      this.#obs = new win.MutationObserver(list => {
+        for (const m of list) {
+          if (this.#overflow || !this.#hasBase) break;
+          // A class/style change can repaint an element (Gmail swaps classes on scroll): re-check it like a new one.
+          if (m.type === "attributes" && m.target.nodeType === 1 && !m.target.hasAttribute("data-folio-see")) this.#added.add(m.target);
+          for (const n of m.addedNodes) {
+            if (n.nodeType === 1) this.#added.add(n);
+            // Busy pages add hundreds of nodes a second: keep the first 300, never fall back to a full 4000-element pass.
+            if (this.#added.size >= 300) { this.#overflow = true; break; }
+          }
+        }
+        // A few new elements (infinite scroll: Pinterest, feeds) are cleared NOW: the observer runs before the next
+        // paint, so their own dark fill never reaches the screen (2026-12-16, Sammy: Pinterest flashed dark, then glass,
+        // while scrolling; the 400 ms wait showed it). Big bursts still wait and are batched.
+        if (!this.#overflow && this.#hasBase && this.#added.size && this.#added.size <= 40) {
+          if (this.#timer) { this.contentWindow.clearTimeout(this.#timer); this.#timer = 0; }
+          this.#scan();
+          return;
+        }
+        this.#queue();
+      });
       this.#obs.observe(this.document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
     } else {
       this.#stop();
@@ -59,6 +87,9 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
   static #clear(el) {
     el.style.setProperty("background-color", "transparent", "important");
     el.style.setProperty("background-image", "none", "important");
+    // A page's own frosted glass (backdrop-filter) over a cleared box tries to blur the desktop through the window and
+    // flickers (2026-12-16, Sammy: Folio stats cards). Folio's glass already does that job. #restore puts it back.
+    try { if (el.ownerDocument.defaultView.getComputedStyle(el).backdropFilter !== "none") el.style.setProperty("backdrop-filter", "none", "important"); } catch (e) {}
   }
 
   #big(el, win) {
@@ -90,6 +121,24 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
   #scan() {
     try { this.#rescan(); } finally { this.#obs?.takeRecords(); }
   }
+  // A page can turn dark AFTER its first paint (2026-12-16, Sammy: a restored Google tab read light, then Google switched
+  // to its dark theme when Folio set the tab's color scheme, and nothing re-checked: dark boxes until a refresh).
+  // Re-check a few times, and whenever the page's color scheme changes.
+  #rechecks = 0;
+  #recheckLater() {
+    const win = this.contentWindow;
+    if (!win) return;
+    if (!this.#mq) {
+      try {
+        this.#mq = win.matchMedia("(prefers-color-scheme: dark)");
+        this.#mq.addEventListener("change", () => { this.#rechecks = 0; this.#recheckLater(); });
+      } catch (e) {}
+    }
+    if (this.#rechecks >= 4) return;
+    const wait = [400, 1200, 2500, 5000][this.#rechecks++];
+    win.setTimeout(() => { try { if (this.#on) this.#scan(); } catch (e) {} }, wait);
+  }
+  #mq = null;
   #rescan() {
     if (!this.#on) return;
     const doc = this.document, win = this.contentWindow;
@@ -98,8 +147,21 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     // text, bare HTML) only looked white because the canvas was white; with a transparent browser that canvas is clear,
     // so its dark text sat on dark glass (2026-12-01, Sammy: Proton VPN welcome page "black and not clear"). Give those a
     // light backdrop.
-    if (!this.#readsDark()) { this.#restore(); this.#ensureBackdrop(); return; }
+    if (!this.#readsDark()) { this.#restore(); this.#ensureBackdrop(); this.#recheckLater(); return; }
     this.#dropBackdrop();
+    // The site's own background color, read once before we clear it (2026-12-15, Sammy: Google under glass had dark
+    // islands: header, AI Overview, image cards painted in the page color). Every box in THAT color is background too.
+    const html = doc.documentElement;
+    if (!html.hasAttribute("data-folio-base")) {
+      let base = "";
+      for (const el of [html, doc.body, ...doc.body.children]) {
+        const c = win.getComputedStyle(el).backgroundColor;
+        if (FolioSeeThroughChild.#alpha(c) > 0.9) { base = c; break; }
+      }
+      html.setAttribute("data-folio-base", base);
+    }
+    const base = FolioSeeThroughChild.#rgb(html.getAttribute("data-folio-base"));
+    this.#hasBase = !!base;
     FolioSeeThroughChild.#clear(doc.documentElement);
     FolioSeeThroughChild.#clear(doc.body);
     let level = [doc.body], n = 0;
@@ -110,20 +172,98 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
           if (++n > 500) break;
           const cs = win.getComputedStyle(el);
           if (cs.display === "none") continue;
-          if (!el.hasAttribute("data-folio-see") && cs.position !== "fixed" && this.#big(el, win)) {
+          if (!el.hasAttribute("data-folio-see") && cs.position !== "fixed" && this.#big(el, win) && !FolioSeeThroughChild.#isPlayer(el)) {
             const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
             const parts = m ? m[1].split(",") : [];
             const alpha = m ? (parts.length > 3 ? parseFloat(parts[3]) : 1) : 0;
-            if (alpha > 0) { el.setAttribute("data-folio-see", ""); FolioSeeThroughChild.#clear(el); }
+            // Only opaque fills (2026-12-16): a translucent surface is already glass; clearing just the TALL ones made the
+            // same cards look different down one page (Folio's own changelog).
+            if (alpha >= 0.5) { el.setAttribute("data-folio-see", ""); FolioSeeThroughChild.#clear(el); }
           }
           next.push(el);
         }
       }
       level = next;
     }
+    if (base) {
+      if (!this.#swept) { this.#clearBaseColored(base, [doc.body], 4000); this.#swept = true; }
+      // The 60-box limit is per batch, not per page: endless feeds (Pinterest) left new tiles dark after ~60 (2026-12-16).
+      else if (this.#added.size) { this.#cleared = 0; this.#clearBaseColored(base, [...this.#added].filter(e => e.isConnected), 200); }
+    }
+    this.#added.clear();
+    this.#overflow = false;
     // (Light-mode frosted page controls were tried and removed 2026-11-26: sites theme their own search bars and
     // buttons through their own settings; Folio leaves them alone. #restoreLight still clears any leftovers.)
     this.#restoreLight();
+  }
+
+  // Any box (any depth, up to 4000 elements) painted in the site's base color, or within a hair of it: clear. If it is
+  // fixed or sticky (headers, toolbars), content scrolls under it, so it gets frosted glass instead of clear.
+  #clearBaseColored(base, roots, cap) {
+    const doc = this.document, win = this.contentWindow, C = FolioSeeThroughChild;
+    let n = 0;
+    for (const root of roots) {
+    const w = doc.createTreeWalker(root, 1);
+    for (let el = root === doc.body ? w.nextNode() : root; el && n < cap; el = w.nextNode(), n++) {
+      if (el.hasAttribute("data-folio-see")) continue;
+      const cs = win.getComputedStyle(el);
+      const a = C.#alpha(cs.backgroundColor);
+      if (a < 0.5) continue;
+      const c = C.#rgb(cs.backgroundColor);
+      // 30, not 18 (2026-12-16): site themes paint panels a hair off the page color (Gmail rgb 18,23,31 on 17,17,17 = 21 off).
+      if (!c || Math.abs(c[0] - base[0]) + Math.abs(c[1] - base[1]) + Math.abs(c[2] - base[2]) > 30) continue;
+      const r = el.getBoundingClientRect();
+      // Only blocks big enough to read as "a dark patch" (headers, result columns, AI Overview, image cards): every cleared
+      // box costs compositor memory, so small ones keep their color (2026-12-16: clearing everything cost ~37 MB / 8 tabs).
+      // Full-width bars are page background too, however thin (2026-12-16: a dark line under Google's tabs).
+      const wideBar = r.width >= win.innerWidth * 0.6 && r.height >= 2;
+      if (!wideBar && (r.width < 160 || r.height < 60)) continue;
+      if (++this.#cleared > 60) return;
+      // A site's own picture (Gmail's theme image, hero photos) is never removed: only flat page-colored fills are.
+      if (cs.backgroundImage.includes("url(")) continue;
+      if (C.#isPlayer(el)) continue;
+      // A site's own glass (backdrop-filter) is left as the site made it (2026-12-16, Sammy: Folio's changelog bar lost its blur).
+      if (cs.backdropFilter && cs.backdropFilter !== "none") continue;
+      el.setAttribute("data-folio-see", "");
+      // A fixed layer the size of the window is the page's backdrop, not a header: frosting it covered everything behind
+      // it (2026-12-16, Gmail's picture theme vanished under a dark blur). Clear it like any page background.
+      const pageLayer = r.width >= win.innerWidth * 0.8 && r.height >= win.innerHeight * 0.8;
+      if (!pageLayer && (cs.position === "fixed" || cs.position === "sticky")) {
+        // No backdrop-filter: each blurred box became its own compositor layer, ~23 MB over 8 tabs (bench 2026-12-16).
+        el.style.setProperty("background-color", `rgba(${base[0]}, ${base[1]}, ${base[2]}, 0.82)`, "important");
+        el.style.setProperty("background-image", "none", "important");
+      } else C.#clear(el);
+      // Google draws its result-card borders as a box-shadow in the PAGE color: invisible on the solid page, a visible
+      // outline around every result once the page is glass (2026-12-16). Drop shadows painted in the page color.
+      const sh = cs.boxShadow;
+      if (sh && sh !== "none") {
+        const sc = C.#rgb(sh);
+        if (sc && Math.abs(sc[0] - base[0]) + Math.abs(sc[1] - base[1]) + Math.abs(sc[2] - base[2]) <= 30) {
+          el.style.setProperty("box-shadow", "none", "important");
+        }
+      }
+    }
+    }
+  }
+  // Video players keep their own (black) background: cleared, the letterbox bars around a video showed the wallpaper,
+  // worst in fullscreen (2026-12-16, YouTube). Anything that holds a <video>, or is fullscreen, is left alone.
+  static #isPlayer(el) {
+    try {
+      if (el.localName === "video" || el.matches?.(":fullscreen") || el.closest?.(":fullscreen")) return true;
+      // Popups and dialogs keep their own background (2026-12-16, Sammy: Bing's and Google's sign-in popups turned to
+      // glass and their text vanished into the page behind). Also a box INSIDE one, and the page-dimming backdrop.
+      if (el.closest?.('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]')) return true;
+      if (el.querySelector?.(':scope > dialog, :scope > [role="dialog"], :scope > [aria-modal="true"]')) return true;
+      const v = el.querySelector?.("video");
+      if (!v) return false;
+      // Only the player itself (the video fills most of the box), not the page wrappers around it.
+      const a = el.getBoundingClientRect(), b = v.getBoundingClientRect();
+      return b.width * b.height >= 0.5 * a.width * a.height;
+    } catch (e) { return false; }
+  }
+  static #rgb(c) {
+    const m = /rgba?\(([^)]+)\)/.exec(c || "");
+    return m ? m[1].split(",").slice(0, 3).map(x => parseFloat(x)) : null;
   }
 
   #ensureBackdrop() {
@@ -235,15 +375,34 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     }
   }
 
+  #unclearFullscreen() {
+    const doc = this.document, fs = doc?.fullscreenElement;
+    if (!fs) return;
+    for (const el of [fs, ...fs.querySelectorAll("[data-folio-see]")]) {
+      if (!el.hasAttribute?.("data-folio-see")) continue;
+      el.removeAttribute("data-folio-see");
+      for (const p of ["background-color", "background-image", "backdrop-filter", "box-shadow"]) el.style.removeProperty(p);
+    }
+    // Walk up too: the page behind a fullscreen player must not show through its letterbox either.
+    for (let e = fs.parentElement; e; e = e.parentElement) {
+      if (e.hasAttribute("data-folio-see")) { e.removeAttribute("data-folio-see"); for (const p of ["background-color", "background-image", "backdrop-filter"]) e.style.removeProperty(p); }
+    }
+  }
+
   #restore() {
+    this.#swept = false;
+    this.#cleared = 0;
     const doc = this.document;
     if (!doc) return;
     this.#restoreLight();
     this.#dropBackdrop();
+    doc.documentElement?.removeAttribute("data-folio-base");
     for (const el of doc.querySelectorAll("[data-folio-see]")) {
       el.removeAttribute("data-folio-see");
+      el.style.removeProperty("backdrop-filter");
       el.style.removeProperty("background-color");
       el.style.removeProperty("background-image");
+      el.style.removeProperty("box-shadow");
     }
     for (const el of [doc.documentElement, doc.body]) {
       if (!el) continue;

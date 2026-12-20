@@ -1,6 +1,6 @@
 --- a/browser/components/BrowserContentHandler.sys.mjs
 +++ b/browser/components/BrowserContentHandler.sys.mjs
-@@ -623,6 +623,28 @@
+@@ -633,6 +633,28 @@
        openPreferences(cmdLine);
        cmdLine.preventDefault = true;
      }
@@ -29,7 +29,7 @@
      if (cmdLine.handleFlag("silent", false)) {
        cmdLine.preventDefault = true;
      }
-@@ -865,12 +887,19 @@
+@@ -877,12 +899,19 @@
            case OVERRIDE_NEW_PROFILE:
              // New profile.
              gFirstRunProfile = true;

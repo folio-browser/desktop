@@ -1,6 +1,6 @@
 --- a/browser/components/urlbar/UrlbarUtils.sys.mjs
 +++ b/browser/components/urlbar/UrlbarUtils.sys.mjs
-@@ -1601,6 +1601,10 @@
+@@ -1611,6 +1611,10 @@
      type: "object",
      required: ["url"],
      properties: {

@@ -168,15 +168,19 @@
     sizeObserver = null;
     if (on) {
       const sync = () => {
+        // Measure everything first, then write (2026-12-16): writing between reads forced a fresh layout per read at startup.
         const r = main.getBoundingClientRect();
-        root.style.setProperty("--folio-sidebar-left", r.left + "px");
-        root.style.setProperty("--folio-sidebar-width", r.width + "px");
-        root.style.setProperty("--folio-toolbar-height", toolbox.getBoundingClientRect().height + "px");
+        const toolbarH = toolbox.getBoundingClientRect().height;
         // Bottom placement sits just above the bookmarks / history icons, so measure that row.
         const tools = main.querySelector("#folio-sidebar-bottom");
-        root.style.setProperty("--folio-tools-height", (tools ? tools.getBoundingClientRect().height : 0) + "px");
+        const toolsH = tools ? tools.getBoundingClientRect().height : 0;
+        const set = (k, v) => { if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v); };
+        set("--folio-sidebar-left", r.left + "px");
+        set("--folio-sidebar-width", r.width + "px");
+        set("--folio-toolbar-height", toolbarH + "px");
+        set("--folio-tools-height", toolsH + "px");
         // Spaces now sit at the top of the list, so the bottom address bar only clears the tool icons.
-        root.style.setProperty("--folio-spaces-height", "0px");
+        set("--folio-spaces-height", "0px");
       };
       // A move without a size change (sidebar switched to the right, window resized) must re-measure too:
       // ResizeObserver only reports size, so the toolbar stayed on the left over the page (2026-11-25).
@@ -508,4 +512,192 @@
       }, 250);
     }
   }, { once: true });
+})();
+
+/* Folio: floating address bar (0.4.1b, 2026-12-19; Discord ad0_fan "address bar like Spotlight", modeled on Zen's floating URL bar).
+ * folio.urlbar.float = "off" (default, the bar stays where it is) | "typing" (click, Ctrl+L and the new tab page leave it in
+ * place; the first character you type or paste lifts it) | "always" (floats as soon as it has the focus, however it got it).
+ * Until 0.4.1b "typing" was Zen's rule (everything but a click floats), which looked the same as "always" (Sammy, 2026-12-20).
+ * folio.urlbar.float.newtab (default true): while floating is on, Ctrl+T and the + button don't open an empty tab first;
+ * the bar floats over the page you're on and Enter opens the result in a new tab (Esc or a click outside: no tab made).
+ * The bar itself is lifted into the top layer (popover="manual"), so it sits above the sidebar, the page and Island alike;
+ * its slot keeps its size, so nothing in the sidebar moves. The results list follows it (it is anchored to the input). */
+(function () {
+  const MODE = "folio.urlbar.float", NEWTAB = "folio.urlbar.float.newtab";
+  const mode = () => { const m = Services.prefs.getStringPref(MODE, "off"); return m === "typing" || m === "always" ? m : "off"; };
+  const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let floating = false, session = null, scrim = null, closeTimer = 0, ignoreFocus = false;
+
+  function place() {
+    const root = document.documentElement;
+    const box = document.getElementById("tabbrowser-tabbox");
+    const r = box?.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    const left = r && r.width > 200 ? r.left : 0, width = r && r.width > 200 ? r.width : W;
+    const top = r && r.height > 200 ? r.top : 0, height = r && r.height > 200 ? r.height : H;
+    const w = Math.round(Math.min(720, width - 48, W - 24));
+    root.style.setProperty("--folio-float-w", w + "px");
+    root.style.setProperty("--folio-float-x", Math.round(left + (width - w) / 2) + "px");
+    // Like Spotlight: a little above the middle, so the results have room to drop under it.
+    root.style.setProperty("--folio-float-y", Math.round(top + Math.max(56, height * 0.24)) + "px");
+  }
+
+  function open(why) {
+    const bar = window.gURLBar;
+    if (!bar || floating || document.documentElement.hasAttribute("customizing") || document.fullscreenElement) return false;
+    if (window.FolioZen?.active || document.documentElement.hasAttribute("folio-zen")) { /* still fine: the bar floats over Zen too */ }
+    clearTimeout(closeTimer);
+    const root = document.documentElement;
+    const slot = document.getElementById("urlbar-container");
+    if (slot) { const h = slot.getBoundingClientRect().height; if (h) root.style.setProperty("--folio-float-slot", h + "px"); }
+    place();
+    if (!scrim) {
+      scrim = document.createXULElement("box");
+      scrim.id = "folio-float-scrim";
+      scrim.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); dismiss(); });
+      root.append(scrim);
+    }
+    floating = true;
+    root.removeAttribute("folio-float-closing");
+    root.setAttribute("folio-float", why);
+    try { if (!bar.hasAttribute("popover")) bar.setAttribute("popover", "manual"); if (!bar.matches(":popover-open")) bar.showPopover(); } catch (e) {}
+    return true;
+  }
+
+  function finish() {
+    const root = document.documentElement, bar = window.gURLBar;
+    root.removeAttribute("folio-float"); root.removeAttribute("folio-float-closing");
+    try { if (bar?.matches(":popover-open")) bar.hidePopover(); } catch (e) {}
+    bar?.removeAttribute("popover");
+  }
+
+  function close() {
+    if (!floating) return;
+    floating = false;
+    const s = session; session = null;
+    if (s) {
+      if (window.FolioSidebar) FolioSidebar._newTabFolder = "";
+      // Nothing was opened: the tab you were on shows its own address again, not what you typed for the new tab.
+      if (s.tab && !s.tab.closing) {
+        try { s.tab.linkedBrowser.userTypedValue = null; } catch (e) {}
+        if (gBrowser.selectedTab === s.tab) { try { window.gURLBar.handleRevert(); } catch (e) {} }
+      }
+    }
+    if (reduced()) { finish(); return; }
+    document.documentElement.setAttribute("folio-float-closing", "");
+    closeTimer = setTimeout(finish, 160);
+  }
+
+  // Esc, a click on the dimmed page: put the bar back and give the page its focus again.
+  function dismiss() {
+    const bar = window.gURLBar;
+    try { bar.view.close(); } catch (e) {}
+    const s = session;
+    close();
+    if (!s) { try { bar.handleRevert(); } catch (e) {} }
+    ignoreFocus = true;
+    try { gBrowser.selectedBrowser.focus(); } catch (e) {}
+    setTimeout(() => { ignoreFocus = false; }, 50);
+  }
+
+  function startNewTab() {
+    const sel = gBrowser.selectedTab;
+    if (!open("newtab")) return false;
+    const fid = window.FolioSidebar?.tabFolder?.(sel);
+    session = { tab: sel };
+    // Enter opens in a new tab; that tab joins the folder you were in, like Ctrl+T does (folio-sidebar.js).
+    if (window.FolioSidebar) FolioSidebar._newTabFolder = fid && FolioSidebar.folders?.().some(f => f.id === fid) ? fid : "";
+    const bar = window.gURLBar;
+    bar.focus();
+    // An empty bar, like a fresh new tab (Firefox refills it with this page's address on focus, so clear it after that).
+    const clear = () => { if (session && floating) { bar.value = ""; try { bar.setPageProxyState("invalid"); } catch (e) {} } };
+    clear();
+    requestAnimationFrame(() => { clear(); try { bar.view.autoOpen({}); } catch (e) {} });
+    return true;
+  }
+
+  function isNewTabPage() {
+    const u = gBrowser.selectedBrowser?.currentURI?.spec || "";
+    return u === "about:newtab" || u === "about:home" || u === "about:blank" || u.startsWith("about:folio-newtab") || u.startsWith("chrome://browser/content/folio-settings/folio-newtab");
+  }
+
+  function init() {
+    const bar = window.gURLBar;
+    if (!bar || bar.folioFloat) return;
+    bar.folioFloat = true;
+
+    // Ctrl+L, Alt+D, F6 (and Folio's own "Open location") all go through openLocation().
+    const origOpenLocation = window.openLocation;
+    window.openLocation = function (event) {
+      if (mode() === "always" && window.location.href === AppConstants.BROWSER_CHROME_URL) open("key");
+      return origOpenLocation.apply(this, arguments);
+    };
+
+    // Ctrl+T and the + button: the bar floats over this page; Enter opens a new tab. Ctrl+T again closes it (like Zen).
+    const wrapOpenTab = () => {
+      if (!window.BrowserCommands?.openTab || BrowserCommands.openTab.folioFloat) return;
+      const orig = BrowserCommands.openTab;
+      BrowserCommands.openTab = function (opts = {}) {
+        const plain = !opts?.url && !(opts?.event && (opts.event.button === 1 || opts.event.shiftKey || opts.event.ctrlKey && opts.event.type === "click"));
+        if (plain && mode() !== "off" && Services.prefs.getBoolPref(NEWTAB, true)) {
+          if (floating && session) { dismiss(); return; }
+          if (startNewTab()) return;
+        }
+        return orig.apply(this, arguments);
+      };
+      BrowserCommands.openTab.folioFloat = true;
+    };
+    wrapOpenTab();
+    setTimeout(wrapOpenTab, 2000); // folio-sidebar.js wraps it too; whichever runs last, both stay in the chain
+
+    // In a new-tab session, Enter and a click on a result open in a new tab instead of replacing this page.
+    const ctl = bar.controller;
+    if (ctl?.whereToOpen && !ctl.folioFloat) {
+      const origWhere = ctl.whereToOpen.bind(ctl);
+      ctl.whereToOpen = (event) => { const w = origWhere(event); return session && w === "current" ? "tab" : w; };
+      ctl.folioFloat = true;
+    }
+
+    // "Always": any focus floats it, the new tab page's own focus too (the bar in the middle of an empty page).
+    bar.inputField?.addEventListener("focus", () => {
+      if (ignoreFocus || floating || mode() !== "always") return;
+      open(isNewTabPage() ? "page" : "click");
+    });
+    // "Typing": the first character lifts it. On `input`, not `beforeinput`: lifting rebuilds the field's frame, which would
+    // drop the character being inserted. For the same reason an IME composition (Japanese, Chinese...) finishes first.
+    const typed = () => { if (!floating && mode() === "typing" && bar.focused && bar.value) open(isNewTabPage() ? "page" : "typing"); };
+    bar.inputField?.addEventListener("input", (e) => { if (e.isTrusted && !e.isComposing && e.inputType?.startsWith("insert")) typed(); });
+    bar.inputField?.addEventListener("compositionend", () => setTimeout(typed, 0));
+    bar.inputField?.addEventListener("blur", () => {
+      // Picking a result moves the focus to the page; a right-click menu or the engine menu must not close it.
+      setTimeout(() => {
+        if (!floating) return;
+        const a = document.activeElement;
+        if (a && bar.contains(a)) return;
+        if (bar.view?.isOpen && bar.view.panel?.contains(document.activeElement)) return;
+        if (document.querySelector("#urlbar-searchmode-switcher[open], .searchmode-switcher-popup[panelopen]")) return;
+        close();
+      }, 0);
+    });
+    bar.inputField?.addEventListener("keydown", (e) => {
+      if (floating && e.key === "Escape" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+        // One Esc puts it all back (like Zen and Spotlight), typed text or not.
+        e.preventDefault(); e.stopPropagation(); dismiss();
+      }
+    }, true);
+
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      if (floating && !session) close();
+      // A new tab page focuses the bar before the switch is done, so the focus check above saw the old page.
+      setTimeout(() => { if (mode() === "always" && !floating && bar.focused && isNewTabPage()) open("page"); }, 0);
+    });
+    window.addEventListener("resize", () => { if (floating) place(); });
+    Services.prefs.addObserver(MODE, onPref);
+    window.addEventListener("unload", () => Services.prefs.removeObserver(MODE, onPref), { once: true });
+  }
+  function onPref() { if (mode() === "off" && floating) { session = null; close(); } }
+
+  window.FolioFloat = { open, close: dismiss, get floating() { return floating; }, newTab: startNewTab };
+  if (document.readyState === "complete") init();
+  else window.addEventListener("load", () => setTimeout(init, 0), { once: true });
 })();

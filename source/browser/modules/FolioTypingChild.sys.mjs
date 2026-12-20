@@ -19,6 +19,13 @@ export class FolioTypingChild extends JSWindowActorChild {
     this.sendAsyncMessage("Folio:Type", { kind, up: e.type === "keyup" });
   }
 
+  // Anything editable at all (password fields included): Ctrl+Shift+Z there is Redo.
+  static #editing(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable || el.ownerDocument?.designMode === "on") return true;
+    return ["input", "textarea", "select"].includes(el.localName);
+  }
+
   // A place where you type text, and not a password.
   static #typingField(el) {
     if (!el || el.nodeType !== 1) return false;

@@ -212,7 +212,10 @@ function aboutCard() {
     b.addEventListener("click", () => { const w = browserWin(); w?.gBrowser && (w.gBrowser.selectedTab = w.gBrowser.addTrustedTab(url)); });
     return b;
   };
-  card.append(open("Open source licenses", "about:license"), open("Troubleshooting information", "about:support"));
+  // Support (2026-12-16, Sammy): one quiet line + link, never a popup.
+  card.append(el("div", "row-note", "Folio is made by one person, with no ads, tracking or investors. If it made your browser feel like home, you can help keep it going."),
+    open("Support Folio on Ko-fi", "https://ko-fi.com/sammynashed"),
+    open("Open source licenses", "about:license"), open("Troubleshooting information", "about:support"));
   return card;
 }
 
@@ -369,12 +372,12 @@ function privacyCard() {
   for (const [label, note, ok] of rows) {
     const r = el("div", "row static col");
     const l = el("span", "row-label", (ok ? "\u2713  " : "\u2022  ") + label);
-    r.append(l, el("span", "row-note", ok ? note : "Not fully off: check Firefox privacy settings."));
+    r.append(l, el("span", "row-note", ok ? note : "Not fully off: check Privacy and security settings."));
     card.append(r);
   }
-  const open = el("button", "row link", "Firefox privacy settings");
+  const open = el("button", "row link", "Privacy and security settings");
   open.type = "button";
-  open.addEventListener("click", () => browserWin()?.openTrustedLinkIn("about:preferences#privacy", "tab"));
+  open.addEventListener("click", () => openPrefs("about:preferences#privacy"));
   card.append(open);
   return card;
 }
@@ -474,6 +477,9 @@ function searchCard() {
     // shipped with Folio (both Googles the same logo); the rest are fetched once and kept on disk (FolioBangs cache).
     const icons = await Promise.all(list.map((e) => Promise.race([engineIcon(e), new Promise((r) => setTimeout(() => r(null), 2500))])));
     card.replaceChildren();
+    // Your engine first (2026-12-16, Sammy): the list followed Firefox's own order, Google on top.
+    const di = list.findIndex((e) => def && e.id === def.id);
+    if (di > 0) { list.unshift(...list.splice(di, 1)); icons.unshift(...icons.splice(di, 1)); }
     list.forEach((e, i) => {
       const b = el("button", "row");
       b.type = "button";
@@ -654,6 +660,53 @@ function downloadFolderCard() {
 }
 
 // Import from Arc: spaces, folders, pinned tabs and Favorites (window.FolioArc in folio-sidebar.js does the work).
+function folioSyncCard() {
+  const { FolioSync: FS } = ChromeUtils.importESModule("resource:///modules/FolioSync.sys.mjs");
+  const { QR } = ChromeUtils.importESModule("moz-src:///toolkit/components/qrcode/encoder.mjs");
+  const body = el("div", "body");
+  const button = (label, onclick) => { const b = el("button", "row link", label); b.type = "button"; b.addEventListener("click", onclick); return b; };
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+  const draw = () => {
+    body.replaceChildren();
+    if (!FS.paired) {
+      const input = el("input", "folio-sync-code"); input.placeholder = "folio-sync:1:..."; input.spellcheck = false;
+      const msg = el("div", "row-note pad");
+      body.append(
+        button("Turn on Folio Sync", () => { FS.create(); draw(); }),
+        el("div", "row-note pad", "Already on another device? Paste its code:"), input,
+        button("Join", () => { try { FS.join(input.value); draw(); } catch (e) { msg.textContent = "That isn't a Folio Sync code."; } }), msg);
+      return;
+    }
+    const code = FS.pairingText();
+    const img = el("img", "folio-sync-qr"); img.src = QR.encodeToDataURI(code, "M").src; img.alt = "Folio Sync code";
+    const status = el("div", "row-note pad",
+      FS.status === "syncing" ? "Syncing..." : FS.status === "ok" ? `Synced ${ago(FS.lastSync)}` : FS.status.startsWith("error") ? "Can't reach sync right now. Folio keeps trying." : "Starting...");
+    const shown = el("code", "folio-sync-text", code); shown.hidden = true;
+    body.append(img, el("div", "row-note pad", "Scan with Folio on your phone, or paste the code on another computer."), status,
+      button("Copy code", () => { Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(code); }),
+      button("Sync now", () => FS.syncNow()),
+      button("Stop syncing on this computer", () => { FS.leave(); draw(); }));
+    const others = el("div");
+    body.append(others);
+    FS.otherTabs().then(devs => {
+      for (const d of devs) {
+        others.append(el("div", "row-note pad", d.name));
+        for (const t of d.tabs.slice(0, 50)) {
+          const b = button(t.title || t.url, () => browserWin()?.openTrustedLinkIn(t.url, "tab"));
+          b.title = t.url;
+          others.append(b);
+        }
+        if (!d.tabs.length) others.append(el("div", "row-note pad", "No open tabs"));
+      }
+    }).catch(() => {});
+  };
+  const obs = () => draw();
+  SVC.obs.addObserver(obs, "folio-sync-status");
+  window.addEventListener("unload", () => SVC.obs.removeObserver(obs, "folio-sync-status"));
+  draw();
+  return body;
+}
+
 function arcCard() {
   const body = el("div", "body");
   const win = browserWin();
@@ -702,6 +755,7 @@ const PANES = [
   { id: "looks", name: "Look and Feel", icon: "look", blocks: [
     { head: "Quick settings", text: "The things people change most.", custom: quickCard, search: "quick settings appearance light dark mode theme colors sidebar right left icons only tabs clock time 12 24 hour new tab" },
     { head: "Browser layout", text: "Where your tabs and the address bar sit.", special: "layout", search: "browser layout address bar sidebar top bottom vertical horizontal compact island pill floating tabs" },
+    { head: "Address bar", text: "Where the address bar opens when you use it.", custom: floatCard, search: "address bar url bar floating float spotlight center centered middle zen popup search box ctrl l ctrl t new tab" },
     { head: "Page size", text: "How big websites look. Bigger only for the sites you choose.", custom: zoomCard, search: "page size zoom scale text bigger smaller 125 percent" },
     { head: "Wallpaper theme", text: "Colors and a blurred sidebar, taken from an image.", custom: themeCard, search: "theme wallpaper colors accent blur" },
     { head: "Wallpaper glass", text: "How the sidebar looks over your wallpaper. Clearer shows more of the picture; Folio still keeps the text readable at 100%.", search: "wallpaper glass blur tint sidebar clear frosted opacity", rows: [
@@ -788,9 +842,10 @@ const PANES = [
     { head: "Typing sounds", text: "The sound of a real keyboard as you type.", custom: typingCard, search: "typing sounds keyboard click mechanical thock volume" },
   ] },
   { id: "ai", name: "AI", icon: "ai", blocks: [
-    { head: "AI assistants", text: "Let Claude Code or Claude Desktop use Folio: your tabs, sign-ins and pages.", custom: aiCard, search: "ai assistant claude mcp agent automation control remote marionette webdriver chrome extension" },
+    { head: "AI assistants", custom: aiCard, search: "ai assistant claude mcp agent automation control remote marionette webdriver chrome extension" },
   ] },
   { id: "sync", name: "Account and sync", icon: "sync", blocks: [
+    { head: "Folio Sync", text: "Your spaces, essentials, bookmarks, history and open tabs on all your devices. No account: devices pair with a code, and everything is encrypted before it leaves.", custom: folioSyncCard, search: "folio sync phone android devices pair qr code bookmarks spaces tabs history" },
     { head: "Mozilla account and sync", text: "Sign in to sync bookmarks, passwords and tabs between your devices.", rows: firefoxRows(["Account and sync", "sync"]), search: "account sync firefox" },
     { head: "Import from Arc", text: "Your Arc spaces, folders, pinned tabs and Favorites.", custom: arcCard, search: "arc import migrate spaces pinned tabs favorites the browser company" },
   ] },
@@ -875,7 +930,7 @@ const PANES = [
     { head: "Permissions and data", text: "Camera, microphone, location and site data.", rows: firefoxRows(["Permissions and site data", "permissionsData"]), search: "permissions site data cookies" },
   ] },
   { id: "about", name: "About Folio", icon: "about", blocks: [
-    { head: "About Folio", text: "Version and licenses.", custom: aboutCard, search: "about version firefox" },
+    { head: "About Folio", text: "Version and licenses.", custom: aboutCard, search: "about version firefox support donate ko-fi" },
   ] },
   { id: "ext", name: "Extensions and themes", icon: "ext", blocks: [
     { head: "Extensions and themes", text: "Add-ons and themes from addons.mozilla.org.", rows: [externalRow("Extensions and themes", "addons")], search: "extensions themes addons" },
@@ -884,13 +939,20 @@ const PANES = [
 
 // ---- Rendering --------------------------------------------------------------------------
 // A row that opens the matching page in Firefox's own settings (Zen's "Related settings" style).
+// These pages only open from here (preferences.js sends everyone else to Folio Settings).
+function openPrefs(url) {
+  const w = browserWin();
+  if (!w) return;
+  if (url.startsWith("about:preferences")) w.folioOpenPrefs = true;
+  w.openTrustedLinkIn(url, "tab");
+}
 function externalLink(r) {
   const b = el("button", "row");
   b.type = "button";
   b.append(el("span", "row-label", r.label), icon(null, "ext-icon", EXTERNAL));
   b.addEventListener("click", () => {
     const url = r.hash === "addons" ? "about:addons" : "about:preferences#" + r.hash;
-    browserWin()?.openTrustedLinkIn(url, "tab");
+    openPrefs(url);
   });
   return b;
 }
@@ -969,7 +1031,42 @@ function renderBlock(block, query) {
   return sec;
 }
 
-let current = PANES[0].id;
+let current = PANES.find(p => "#" + p.id === location.hash)?.id || PANES[0].id; // about:folio#sync opens that pane
+
+// Address bar: in place, or floating in the middle of the page like Spotlight / Zen (0.4.1b, folio-drag.js FolioFloat).
+function floatCard() {
+  const wrap = el("div");
+  const seg = el("div", "body seg");
+  const CHOICES = [
+    ["off", "In place", "The address bar stays where it is."],
+    ["typing", "Floating when typing", "It stays where it is when you click it or press Ctrl+L, and moves to the middle of the page when you start typing."],
+    ["always", "Always floating", "It opens in the middle of the page as soon as you click it or press Ctrl+L, before you type."],
+  ];
+  const note = el("div", "row-note pad");
+  const newTab = switchRow({ label: "Ctrl+T opens the floating bar (Enter opens the new tab)",
+    get: () => prefs.getBoolPref("folio.urlbar.float.newtab", true), set: (on) => prefs.setBoolPref("folio.urlbar.float.newtab", on) });
+  const draw = () => {
+    const now = prefs.getStringPref("folio.urlbar.float", "off");
+    seg.replaceChildren();
+    for (const [v, label, text] of CHOICES) {
+      const b = el("button", "row");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(now === v));
+      b.append(el("span", "check radio"), el("span", "row-label", label));
+      b.addEventListener("click", () => { prefs.setStringPref("folio.urlbar.float", v); draw(); });
+      seg.append(b);
+      if (now === v) note.textContent = text;
+    }
+    seg.append(note);
+    newTab.hidden = now === "off";
+  };
+  draw();
+  const body = el("div", "body");
+  body.append(newTab);
+  wrap.append(seg, body);
+  return wrap;
+}
 
 // Page size: the global default zoom (Firefox's own setting). 125% is Folio's recommended default.
 function zoomCard() {
@@ -1032,45 +1129,85 @@ function zoomCard() {
   return card;
 }
 
-// AI assistants (2026-11-27, Sammy: Claude in Chrome has no Firefox version, so Claude users keep a Chromium browser).
-// Folio speaks the same remote protocols Mozilla's own firefox-mcp uses; this switch turns them on at the next start.
-const AI_SETUP = "claude mcp add folio -- npx -y @mozilla/firefox-mcp --connect-existing --marionette-port 2828";
+// AI assistants. 2026-12-18 (PLAN-claude-in-folio.md phase 1): Folio is the MCP server itself (FolioClaude.sys.mjs):
+// on/off at once (no restart), loopback + a secret key, no Marionette (no striped robot, no captchas).
+// "Add to Claude Code" runs `claude mcp add` for the person; the same line can be copied.
 function aiCard() {
   const body = el("div", "body");
-  const P = "folio.ai.control";
-  const startedWith = prefs.getBoolPref(P, false);
-  body.append(switchRow({ kind: "switch", label: "Let Claude control Folio", search: "claude ai control",
+  const P = "folio.ai.claude";
+  const { FolioClaude } = ChromeUtils.importESModule("resource:///modules/FolioClaude.sys.mjs");
+  FolioClaude.start();
+  body.append(switchRow({ kind: "switch", label: "Let Claude use Folio", search: "claude ai control mcp agent",
     get: () => prefs.getBoolPref(P, false),
-    set: (on) => { prefs.setBoolPref(P, on); draw(); } }));
+    set: (on) => { prefs.setBoolPref(P, on); setTimeout(draw, 50); } }));
   const status = el("div", "ai-status");
   const draw = () => {
     status.replaceChildren();
-    const want = prefs.getBoolPref(P, false);
-    if (want !== startedWith) {
-      const r = el("div", "row static");
-      r.append(el("span", "row-label", want ? "Restart Folio to let Claude in." : "Restart Folio to close the door to Claude."));
-      const b = el("button", "row-btn", "Restart Folio");
-      b.type = "button";
-      b.addEventListener("click", () => Services.startup.quit(Services.startup.eAttemptQuit | Services.startup.eRestart));
-      r.append(b);
-      status.append(r);
-    }
-    if (want) {
-      const r = el("div", "row static ai-setup");
-      const code = el("code", "ai-cmd", AI_SETUP);
-      const copy = el("button", "row-btn", "Copy setup command");
-      copy.type = "button";
-      copy.addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(AI_SETUP); } catch (e) { Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(AI_SETUP); }
-        copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy setup command"), 1600);
-      });
-      r.append(code, copy);
-      status.append(r, el("div", "row-note pad", "Run it once in a terminal for Claude Code (Claude Desktop: add the same command as an MCP server). Uses Mozilla's open-source firefox-mcp."));
-    }
+    if (!prefs.getBoolPref(P, false)) return;
+    const cmd = FolioClaude.setupCommand();
+    const r = el("div", "row static ai-setup");
+    const add = el("button", "row-btn", "Add to Claude Code");
+    add.type = "button";
+    add.addEventListener("click", async () => {
+      add.disabled = true; add.textContent = "Adding…";
+      const res = await addToClaudeCode(FolioClaude);
+      add.textContent = res.ok ? "Added" : "Copy the line instead";
+      add.disabled = false;
+      if (!res.ok) console.warn("Folio Claude setup:", res.why);
+    });
+    const copy = el("button", "row-btn", "Copy");
+    copy.type = "button";
+    copy.addEventListener("click", () => {
+      Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(cmd);
+      copy.textContent = "Copied"; setTimeout(() => (copy.textContent = "Copy"), 1600);
+    });
+    r.append(el("span", "row-label", FolioClaude.port ? "Claude Code" : "Starting…"), add, copy);
+    status.append(r);
+    const key = el("div", "row static");
+    const fresh = el("button", "row-btn", "New key");
+    fresh.type = "button";
+    fresh.addEventListener("click", () => { FolioClaude.newToken(); draw(); });
+    key.append(el("span", "row-label", "Key"), el("code", "ai-cmd", FolioClaude.token().slice(0, 6) + "…"), fresh);
+    status.append(key);
   };
+  const obs = () => draw();
+  Services.obs.addObserver(obs, "folio-claude-state");
+  window.addEventListener("unload", () => Services.obs.removeObserver(obs, "folio-claude-state"), { once: true });
   draw();
-  body.append(status, el("div", "row-note pad", "Off until you turn it on. While it's on, only programs on this computer can connect, the address bar shows a striped robot, and websites can tell the browser is being automated: some (Cloudflare checks) may ask for a captcha. Turn it off when you're done."));
+  body.append(status);
   return body;
+}
+
+// Runs `claude mcp add` (Claude Code's own command) so the person doesn't need a terminal. Replaces an older "folio" entry.
+async function addToClaudeCode(FC) {
+  try {
+    const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+    const win = Services.appinfo.OS === "WINNT";
+    const home = Services.dirsvc.get("Home", Ci.nsIFile).path;
+    let exe = null;
+    for (const name of win ? ["claude.exe", "claude.cmd"] : ["claude"]) {
+      try { exe = await Subprocess.pathSearch(name); break; } catch (e) {}
+    }
+    if (!exe) {
+      for (const p of win ? [] : [home + "/.local/bin/claude", home + "/.claude/local/claude", "/usr/local/bin/claude", "/opt/homebrew/bin/claude"]) {
+        if (await IOUtils.exists(p)) { exe = p; break; }
+      }
+    }
+    if (!exe) return { ok: false, why: "claude not found" };
+    const run = async (args) => {
+      const [command, argv] = exe.endsWith(".cmd") ? [Services.env.get("COMSPEC") || "C:\\Windows\\System32\\cmd.exe", ["/c", exe, ...args]] : [exe, args];
+      const p = await Subprocess.call({ command, arguments: argv, environment: {}, environmentAppend: true, stderr: "stdout" });
+      let out = "", s;
+      while ((s = await p.stdout.readString())) out += s;
+      const { exitCode } = await p.wait();
+      return { exitCode, out };
+    };
+    await run(["mcp", "remove", "folio", "--scope", "user"]).catch(() => {});
+    const r = await run(["mcp", "add", "--scope", "user", "--transport", "http", "folio", FC.url, "--header", "Authorization: Bearer " + FC.token()]);
+    return r.exitCode === 0 ? { ok: true } : { ok: false, why: r.out };
+  } catch (e) {
+    return { ok: false, why: String(e) };
+  }
 }
 
 // ---- Sounds: volumes, background music, your own tracks and the track editor (2026-11-27) ----

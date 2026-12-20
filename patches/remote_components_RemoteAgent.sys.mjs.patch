@@ -5,7 +5,7 @@
      }
  
 +    // Folio: "Let Claude control Folio" (folio.ai.control) starts WebDriver BiDi on its default port too (see Marionette).
-+    if (!enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++    if (!enabled && Services.prefs.getBoolPref("folio.ai.marionette", false)) {
 +      enabled = true;
 +      this.folioOnlyFromPref = true;
 +    }

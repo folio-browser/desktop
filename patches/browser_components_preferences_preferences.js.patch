@@ -1,6 +1,38 @@
 --- a/browser/components/preferences/preferences.js
 +++ b/browser/components/preferences/preferences.js
-@@ -1199,8 +1199,24 @@
+@@ -566,7 +566,30 @@
+   });
+ }
+ 
+-document.addEventListener("DOMContentLoaded", init_all, { once: true });
++// Folio (2026-12-20, Sammy: "I don't want users to see the Firefox settings and get confused"): Folio has its own Settings.
++// Typed addresses, Firefox's own buttons and restored tabs all land on the matching Folio pane. Only a link inside Folio
++// Settings opens one of these pages (it sets folioOpenPrefs), and then only that page: no Firefox menu or search around it.
++const folioStay = (() => {
++  const top = window.browsingContext?.topChromeWindow;
++  if (!top?.FolioSidebar) {
++    return true;
++  }
++  const ok = top.folioOpenPrefs === true;
++  top.folioOpenPrefs = false;
++  if (ok) {
++    document.documentElement.setAttribute("folio-single", "true");
++    return true;
++  }
++  const PANES = [["sync", "sync"], ["searchResults", "looks"], ["search", "search"], ["privacy", "privacy"], ["password", "passwords"],
++    ["download", "downloads"], ["tabs", "tabsbrowsing"], ["access", "access"], ["lang", "languages"], ["permission", "perms"], ["ai", "ai"]];
++  const hash = document.location.hash.slice(1);
++  const pane = PANES.find(([k]) => hash.startsWith(k))?.[1];
++  document.location.replace("about:folio" + (pane ? "#" + pane : ""));
++  return false;
++})();
++if (folioStay) {
++  document.addEventListener("DOMContentLoaded", init_all, { once: true });
++}
+ 
+ function init_all() {
+   Preferences.forceEnableInstantApply();
+@@ -1173,8 +1196,24 @@
    element.setAttribute("searchkeywords", keywords.join(" "));
  }
  

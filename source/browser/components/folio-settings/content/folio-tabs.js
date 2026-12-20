@@ -65,8 +65,31 @@
       try {
         if (this.isHibernated(tab) || tab.selected) return false;
         if (!manual && this.mustStayAwake(tab)) return false;
-        return !!gBrowser.discardBrowser(tab, manual);
+        const bytes = this.lastBytes(tab);
+        const ok = !!gBrowser.discardBrowser(tab, manual);
+        if (ok) this.addSaved(bytes);
+        return ok;
       } catch (e) { return false; }
+    },
+
+    // ---- "Folio saved you X today" (2026-12-15): memory released by hibernation, counted per day ----
+    // The tab's share of its process from the last process snapshot (the sweep refreshes it every minute; nothing new runs).
+    lastBytes(tab) {
+      try {
+        const pid = this.osPid(tab), mem = this._pidMem;
+        if (!pid || !mem || performance.now() - this._pidMemAt > 180000) return 0;
+        const sharers = gBrowser.tabs.filter(t => !this.isHibernated(t) && this.osPid(t) === pid).length || 1;
+        return (mem.get(pid) || 0) / sharers;
+      } catch (e) { return 0; }
+    },
+    addSaved(bytes) {
+      const mbs = Math.round(bytes / 1048576);
+      if (mbs <= 0) return;
+      const day = new Date().toLocaleDateString("en-CA");
+      if (prefs.getStringPref("folio.saved.day", "") !== day) { prefs.setStringPref("folio.saved.day", day); prefs.setIntPref("folio.saved.todayMB", 0); prefs.setIntPref("folio.saved.todayTabs", 0); }
+      prefs.setIntPref("folio.saved.todayTabs", prefs.getIntPref("folio.saved.todayTabs", 0) + 1); // set before MB: the new tab redraws on the MB pref
+      prefs.setIntPref("folio.saved.todayMB", prefs.getIntPref("folio.saved.todayMB", 0) + mbs);
+      prefs.setIntPref("folio.saved.totalMB", prefs.getIntPref("folio.saved.totalMB", 0) + mbs);
     },
 
     hibernateOthers(except) {
@@ -91,6 +114,15 @@
       // Gradually: the oldest first, a few per round, so memory comes down steadily and the computer never stalls.
       spaceTabs = spaceTabs.filter(([t]) => !this.isHibernated(t) && !this.mustStayAwake(t)).sort((a, b) => b[1] - a[1]);
       for (const [t] of spaceTabs.slice(0, 4)) if (this.hibernate(t, false)) n++;
+      // Fresh snapshot for the next round's "saved" count (one cheap call a minute, only while tabs are awake to count).
+      // Keeps only pid -> bytes: the full snapshot (every thread of every process) stayed alive between sweeps (2026-12-16).
+      if (gBrowser.tabs.some(t => !this.isHibernated(t) && !t.selected)) {
+        ChromeUtils.requestProcInfo().then(info => {
+          const m = new Map();
+          for (const c of info.children || []) m.set(c.pid, c.residentUniqueSize || c.memory || 0);
+          this._pidMem = m; this._pidMemAt = performance.now();
+        }).catch(() => {});
+      }
       return n;
     },
 
@@ -104,11 +136,14 @@
     },
 
     // ---- What a tab costs ----
-    _proc: null, _procAt: 0, _cpu: new Map(),
+    _proc: null, _procAt: 0, _cpu: new Map(), _pidMem: null, _pidMemAt: 0,
     async procInfo() {
       if (this._proc && performance.now() - this._procAt < 900) return this._proc;
       this._proc = await ChromeUtils.requestProcInfo();
       this._procAt = performance.now();
+      // Drop the big snapshot once the tooltip is done with it (it holds every thread of every process).
+      clearTimeout(this._procDrop);
+      this._procDrop = setTimeout(() => { this._proc = null; }, 5000);
       return this._proc;
     },
     osPid(tab) {

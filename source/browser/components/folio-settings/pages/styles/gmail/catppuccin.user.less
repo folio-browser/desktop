@@ -399,6 +399,27 @@
       filter: @crust-filter;
     }
 
+    /* Folio (2026-12-16): with a PICTURE theme Gmail keeps the reading pane and the reply card white (the style above was
+       written for Gmail's own Dark theme), so only the reply editor went dark: a black box in a white card. Paint the
+       pane, the message area and the reply card in the theme too. Text that ends up unreadable (emails with hard-coded
+       colors) is fixed by Folio's contrast guard, not here. */
+    .nH.a98,
+    .a98 .nH,
+    .a98 .adn,
+    .a98 .gs,
+    .I5,
+    .qz.aiL,
+    .aiL,
+    .aDh,
+    .aDg,
+    .nr.wR {
+      background-color: @base !important;
+    }
+    .a98 .ii.gt,
+    .a98 .a3s {
+      color: @text;
+    }
+
     /* Top section of inbox */
     .bkK > .nH {
       background-color: @surface0;

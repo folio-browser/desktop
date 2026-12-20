@@ -142,3 +142,4 @@ fileInput.addEventListener("change", async () => {
   badge.title = "History, cookies and searches from this window are forgotten when you close it.";
   document.querySelector(".mark")?.after(badge);
 })();
+document.getElementById("menu-customize").addEventListener("click", () => { closeMenu(); globalThis.NT?.panel(); });

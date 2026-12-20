@@ -1,6 +1,6 @@
 --- a/browser/components/BrowserGlue.sys.mjs
 +++ b/browser/components/BrowserGlue.sys.mjs
-@@ -806,13 +806,23 @@
+@@ -827,13 +827,26 @@
      }
      this._windowsWereRestored = true;
  
@@ -16,8 +16,11 @@
      lazy.ExtensionsUI.init();
 +    for (const [name, step] of [
 +      ["PreonboardingSplash", () => lazy.PreonboardingSplash.maybeShowStartupSplash()],
-+      ["BrowserUsageTelemetry", () => lazy.BrowserUsageTelemetry.init()],
-+      ["SearchSERPTelemetry", () => lazy.SearchSERPTelemetry.init()],
++      // Folio (2026-12-16): with telemetry upload off (Folio's default) these two only cost: SERP telemetry ships its
++      // search-provider rules into every page process and watches every search page; usage telemetry counts for nobody.
++      // Bench: ~10 MB over 8 tabs and ~1 s CPU. They never ran in Folio before Dec 15 (an earlier step failed first).
++      ["BrowserUsageTelemetry", () => Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled", false) && lazy.BrowserUsageTelemetry.init()],
++      ["SearchSERPTelemetry", () => Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled", false) && lazy.SearchSERPTelemetry.init()],
 +      ["Interactions", () => lazy.Interactions.init()],
 +      ["PageDataService", () => lazy.PageDataService.init()],
 +    ]) {

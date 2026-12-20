@@ -487,7 +487,8 @@ async function renderSearch(box) {
     // Qwant left out of the tour (2026-12-14): it answered "temporarily unavailable (HTTP 403)" on Sammy's connection even
     // with a stock Firefox identity, and a first choice that errors looks broken. Still selectable in Settings.
     .filter(e => !/wikipedia|ebay|qwant/i.test(e.name))
-    .sort((a, b) => engineInfo(a.name).rank - engineInfo(b.name).rank || a.name.localeCompare(b.name));
+    // The engine you have now comes first, then Folio's ranking (2026-12-16, Sammy: Google sat on top of the tour).
+    .sort((a, b) => (current && b.name === current.name) - (current && a.name === current.name) || engineInfo(a.name).rank - engineInfo(b.name).rank || a.name.localeCompare(b.name));
   for (const engine of list) {
     const info = engineInfo(engine.name);
     // Engines added by policy (Brave, the No AI ones, Mojeek...) have no icon of their own, so the tour ships them.

@@ -1,6 +1,6 @@
 --- a/browser/components/urlbar/content/UrlbarInputBase.mjs
 +++ b/browser/components/urlbar/content/UrlbarInputBase.mjs
-@@ -1831,6 +1831,15 @@
+@@ -1812,6 +1812,15 @@
     */
    // eslint-disable-next-line complexity
    pickResult({ result, event, element = null, browserId = null }) {

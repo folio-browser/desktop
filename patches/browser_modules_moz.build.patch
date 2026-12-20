@@ -1,12 +1,15 @@
 --- a/browser/modules/moz.build
 +++ b/browser/modules/moz.build
-@@ -129,6 +129,20 @@
+@@ -129,6 +129,23 @@
      "FaviconLoader.sys.mjs",
      "FilterAdult.sys.mjs",
      "FirefoxBridgeExtensionUtils.sys.mjs",
 +    "FolioBangs.sys.mjs",
 +    "FolioBangsData.sys.mjs",
 +    "FolioBlocker.sys.mjs",
++    "FolioClaude.sys.mjs",
++    "FolioClaudeChild.sys.mjs",
++    "FolioClaudeParent.sys.mjs",
 +    "FolioCosmeticChild.sys.mjs",
 +    "FolioCosmeticParent.sys.mjs",
 +    "FolioPages.sys.mjs",

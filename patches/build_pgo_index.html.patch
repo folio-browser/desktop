@@ -1,6 +1,6 @@
 --- a/build/pgo/index.html
 +++ b/build/pgo/index.html
-@@ -214,7 +214,7 @@
+@@ -230,7 +230,7 @@
      ),
      new Item(
        "http://localhost:8000/index.html?startAutomatically=true",

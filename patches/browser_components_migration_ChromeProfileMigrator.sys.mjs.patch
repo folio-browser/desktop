@@ -1,6 +1,6 @@
 --- a/browser/components/migration/ChromeProfileMigrator.sys.mjs
 +++ b/browser/components/migration/ChromeProfileMigrator.sys.mjs
-@@ -1362,6 +1362,28 @@
+@@ -1391,6 +1391,28 @@
  /**
   * Vivaldi migrator
   */

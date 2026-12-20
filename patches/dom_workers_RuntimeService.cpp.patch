@@ -1,6 +1,6 @@
 --- a/dom/workers/RuntimeService.cpp
 +++ b/dom/workers/RuntimeService.cpp
-@@ -2100,7 +2100,8 @@
+@@ -2101,7 +2101,8 @@
  }
  
  uint32_t RuntimeService::ClampedHardwareConcurrency(bool aRFPHardcoded,
@@ -10,7 +10,7 @@
    // The Firefox Hardware Report says 34% of Firefox users have exactly 4 cores.
    // When the resistFingerprinting pref is set, we want to blend into the crowd
    // so spoof navigator.hardwareConcurrency = 4 to reduce user uniqueness. On
-@@ -2137,6 +2138,12 @@
+@@ -2138,6 +2139,12 @@
      (void)unclampedHardwareConcurrency.compareExchange(0, numberOfProcessors);
    }
  

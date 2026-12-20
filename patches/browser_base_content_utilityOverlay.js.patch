@@ -1,6 +1,6 @@
 --- a/browser/base/content/utilityOverlay.js
 +++ b/browser/base/content/utilityOverlay.js
-@@ -549,7 +549,17 @@
+@@ -545,7 +545,17 @@
  }
  
  function buildHelpMenu() {

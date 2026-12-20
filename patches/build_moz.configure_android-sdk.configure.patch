@@ -1,6 +1,6 @@
 --- a/build/moz.configure/android-sdk.configure
 +++ b/build/moz.configure/android-sdk.configure
-@@ -240,10 +240,14 @@
+@@ -234,10 +234,14 @@
  # Emulator
  @depends(android_sdk_root, android_os_info, want_bootstrap, avd_manifest)
  @checking("for Android emulator")
@@ -15,7 +15,7 @@
      return _ensure_android_package(
          package_relative_path=prefix,
          sdk_root=sdk_root,
-@@ -373,7 +377,9 @@
+@@ -366,7 +370,9 @@
  
  check_android_tools("zipalign", android_build_tools)
  check_android_tools("adb", android_platform_tools)

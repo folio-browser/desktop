@@ -71,6 +71,11 @@ const FOLIO_ELEMENTS = [
     "group": "Window"
   },
   {
+    "key": "linkaddress",
+    "label": "Link address when you point at a link",
+    "group": "Window"
+  },
+  {
     "key": "gaps",
     "label": "Gaps around the page",
     "group": "Window"

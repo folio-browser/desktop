@@ -45,6 +45,22 @@ const FolioTheme = {
     });
   },
 
+  // Startup (2026-12-16): decoding the wallpaper and reading its colors cost ~45 ms of main thread at every launch, right
+  // when the window becomes usable. The result only changes with the image (path + modified time), light/dark, the user's
+  // own colors or a new Folio build, so it is kept in a pref under exactly that key and reused.
+  async cachedPalette(sig, getUrl) {
+    const key = sig + "|" + JSON.stringify(this._override || {}) + "|" + Services.appinfo.appBuildID;
+    try {
+      const c = JSON.parse(Services.prefs.getStringPref("folio.theme.paletteMemo", "{}"));
+      if (c.key === key && c.p) return c.p;
+    } catch (e) {}
+    const url = await getUrl();
+    let p = null;
+    try { p = url && await this.palette(url); } finally { if (url) URL.revokeObjectURL(url); }
+    if (p) { try { Services.prefs.setStringPref("folio.theme.paletteMemo", JSON.stringify({ key, p })); } catch (e) {} }
+    return p;
+  },
+
   // Read the image's colors. Hue buckets, weighted by how colorful and how common each pixel is.
   // The accent is the strongest bucket, lifted to a readable lightness for a dark UI.
   palette(url) {
@@ -228,9 +244,7 @@ const FolioTheme = {
     root.style.removeProperty("--folio-sidebar-scrim-r");
     let p = null;
     if (path) {
-      const url = await this.urlFor(path);
-      try { p = url && await this.palette(url); } catch (e) { p = null; }
-      if (url) URL.revokeObjectURL(url);
+      try { p = await this.cachedPalette("desktop|" + sig, () => this.urlFor(path)); } catch (e) { p = null; }
     }
     if (this._desktopSig !== sig || gen !== this._gen) return; // a newer call won
     if (!p) {

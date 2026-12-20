@@ -1,6 +1,6 @@
 --- a/browser/base/content/nsContextMenu.sys.mjs
 +++ b/browser/base/content/nsContextMenu.sys.mjs
-@@ -521,8 +521,10 @@
+@@ -531,8 +531,10 @@
      var shouldShow =
        this.onSaveableLink || isMailtoInternal || this.onPlainTextLink;
      var isWindowPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(window);
@@ -11,7 +11,7 @@
        lazy.ContextualIdentityService.getPublicIdentities().length;
      let showSplitViews = Services.prefs.getBoolPref(
        "browser.tabs.splitView.enabled"
-@@ -776,7 +778,9 @@
+@@ -786,7 +788,9 @@
      );
  
      // Send media URL (but not for canvas, since it's a big data: URL)

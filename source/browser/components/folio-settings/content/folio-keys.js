@@ -14,6 +14,8 @@
     ["key_folioSpaceNext", "Next space", 0], ["key_folioSpacePrev", "Previous space", 0],
     ...Array.from({ length: 10 }, (_, i) => ["key_folioSpace" + (i + 1), "Go to space " + (i + 1), 0]),
     ["key_folioNewSpace", "Create a space", 0],
+    ["key_folioRenameSpace", "Rename this space", 0], ["key_folioSpaceIcon", "Change this space's icon", 0],
+    ["key_folioSpaceColor", "Change this space's color", 0], ["key_folioDeleteSpace", "Delete this space (press twice)", 0],
     ["key_folioCommandBar", "Command bar", 1],
     ["key_folioHistory", "Show or hide history", 0],
     ["key_folioCopyURL", "Copy current URL", 1], ["key_folioCopyURLMarkdown", "Copy current URL as Markdown", 1],
@@ -60,6 +62,10 @@
     viewOpenTabsSidebarKb: null,                                    // Firefox's own sidebar is not used in Folio
     key_addTabSplitView: { key: "V", modifiers: "accel,alt" },
     key_separateTabSplitView: { key: "U", modifiers: "accel,alt" },
+    key_folioSplitRotate: { key: "X", modifiers: "accel,alt" },     // was Ctrl+Alt+R, which "Rename this space" already had (it never ran)
+    // 2026-12-16 (Sammy): reopen a closed tab with Ctrl+Shift+Z, "like Ctrl+Z". Firefox's Debugger had it; it moves.
+    key_restoreLastClosedTabOrWindowOrSession: { key: "Z", modifiers: "accel,shift" },
+    key_jsdebugger: { key: "Z", modifiers: "accel,alt" },
   };
   const HIDE = new Set(["viewBookmarksSidebarKb", "key_gotoHistory", "viewGenaiChatSidebarKb", "viewOpenTabsSidebarKb", "toggleSidebarKb"]);
   const byId = new Map(CATALOG.map(([id, name, g]) => [id, { name, group: g }]));
@@ -210,7 +216,9 @@
         const ks = el.closest("keyset");
         if (ks) touched.add(ks);
       }
-      for (const ks of touched) ks.replaceWith(ks.cloneNode(true));
+      // Re-insert the SAME keyset (2026-12-16): a copy lost the command listeners that Firefox's developer tools attach to
+      // their keys in JS (Debugger, Style Editor, Performance... showed their key pop and did nothing).
+      for (const ks of touched) { const parent = ks.parentNode, next = ks.nextSibling; ks.remove(); parent.insertBefore(ks, next); }
       if (touched.size) window.FolioSidebar?.keepKeysReserved?.();
     },
 
@@ -315,4 +323,5 @@
   // Bubble phase of the default group: runs before the keyset (system group) handles the key, and sees keys
   // pressed while a page has focus too (the page's unused keys come back to the window).
   window.addEventListener("keydown", (e) => { try { FolioKeyPop.onKey(e); } catch (err) { /* never block a key */ } });
+
 })();

@@ -7,7 +7,7 @@
 +        // Folio (2026-11-27): Settings > Privacy and security > "Let Claude control Folio" turns this on at the next
 +        // start, with no command-line flags (same on Linux and Windows). Off by default; the striped robot address bar
 +        // shows while it is on. RemoteAgent.sys.mjs reads the same pref for WebDriver BiDi.
-+        if (!this.enabled && Services.prefs.getBoolPref("folio.ai.control", false)) {
++        if (!this.enabled && Services.prefs.getBoolPref("folio.ai.marionette", false)) {
 +          this.enabled = true;
 +        }
  

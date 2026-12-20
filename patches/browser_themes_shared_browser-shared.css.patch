@@ -1,6 +1,6 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1791,3 +1791,2386 @@
+@@ -1778,3 +1778,2605 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -61,6 +61,7 @@
 +@media -moz-pref("folio.hide.newtab") { #vertical-tabs-newtab-button, #tabs-newtab-button, #new-tab-button { display: none !important; } }
 +@media -moz-pref("folio.hide.shadow") { #tabbrowser-tabbox { box-shadow: none !important; } }
 +@media -moz-pref("folio.hide.outline") { #tabbrowser-tabbox { outline: none !important; } }
++@media -moz-pref("folio.hide.linkaddress") { #statuspanel { visibility: hidden !important; } }
 +@media -moz-pref("folio.hide.gaps") { #tabbrowser-tabbox { margin: 0 !important; border-radius: 0 !important; } }
 +
 +/* ---- Folio: drag toolbar buttons anytime ---- */
@@ -336,6 +337,14 @@
 +.folio-dl-btn:hover { background: var(--folio-accent-soft); }
 +.folio-dl-actions { flex-wrap: wrap; }
 +.folio-dl-btn.folio-dl-danger { color: #ff8a8a; }
++/* Simple download card (2026-12-16): time left + speed on one line, then bar, size, chart, actions. */
++.folio-dl-now { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 2px; }
++.folio-dl-left { font-size: 18px; font-weight: 700; }
++.folio-dl-detail .folio-dl-bar { height: 5px; border-radius: 3px; }
++.folio-dl-btn.primary { background: var(--folio-accent); color: var(--folio-accent-ink, #10131a); border-color: transparent; font-weight: 600; }
++.folio-dl-btn.primary:hover { background: color-mix(in srgb, var(--folio-accent) 85%, #fff); }
++.folio-dl-btn.danger { color: #ff8a8a; }
++.folio-dl-btn.danger:hover { background: rgba(255, 90, 90, .18); }
 +.folio-dl-btn.folio-dl-danger:hover { background: rgba(255, 90, 90, .18); }
 +
 +/* ---- Folio Essentials: tiles with the site's own icon and color (folio-sidebar.js) ---- */
@@ -653,6 +662,8 @@
 +
 +/* ---- Accent on folders and spaces: both follow --folio-accent (the wallpaper's, or the space's own). ---- */
 +.folio-folder-icon { background-color: var(--folio-accent); }
++/* Light mode: a pale accent vanished on the pale sidebar; same mix as the folder's name. */
++:root[folio-light] .folio-folder-icon { background-color: color-mix(in srgb, var(--folio-accent) 55%, var(--folio-text)); }
 +.folio-folder-name { color: color-mix(in srgb, var(--folio-accent) 55%, var(--folio-text)); }
 +.folio-folder-head:hover { background: var(--folio-accent-soft); }
 +#folio-spaces .folio-space { color: color-mix(in srgb, var(--folio-accent) 70%, var(--folio-text)); }
@@ -1017,7 +1028,9 @@
 +/* ---- Folio: download progress ring on the sidebar's Downloads button (folio-sidebar.js watchDownloads) ---- */
 +#folio-side-downloads { position: relative; }
 +#folio-side-downloads[folio-dl-active]::before {
-+  content: ""; position: absolute; inset: 1px; border-radius: 50%; pointer-events: none;
++  /* A fixed circle centered on the button (2026-12-16, Sammy: on Windows the button is not square, so "inset" drew an
++     off-center oval around the icon). */
++  content: ""; position: absolute; width: 28px; height: 28px; top: 50%; left: 50%; translate: -50% -50%; border-radius: 50%; pointer-events: none;
 +  background: conic-gradient(var(--folio-accent) var(--folio-dl-progress, 0%), color-mix(in srgb, var(--folio-accent) 18%, transparent) 0);
 +  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
 +  transition: --folio-dl-progress 0.3s;
@@ -1197,7 +1210,9 @@
 +:root[folio-sidebar-icons] #folio-spaces .folio-space-add { margin: 0 !important; }
 +:root[folio-sidebar-icons] #folio-sidebar-bottom { flex-direction: column !important; align-items: center; gap: 4px; }
 +:root[folio-sidebar-icons] .folio-folder-head { justify-content: center; padding: 0 !important; }
-+:root[folio-sidebar-icons] .folio-folder-head > :not(:first-child) { display: none !important; }
++/* Both folder icons stay (closed / open swap by state, above). Keeping only the first child hid an OPEN folder's header
++   completely, because the first child is the closed icon (2026-12-20, Discord suzumio). Islands keep their site icons. */
++:root[folio-sidebar-icons] .folio-folder-head > :not(.folio-folder-icon, .folio-island-faces, .folio-folder-input) { display: none !important; }
 +:root[folio-sidebar-icons] #folio-sidebar-view { display: none !important; }
 +
 +/* ---- Folio: LIGHT mode (2026-11-24, Sammy: "I switched to light and our sidebar was still dark") ----
@@ -1943,28 +1958,6 @@
 +#tabbrowser-tabpanels[splitview] .split-view-panel[column="2"] { order: 3; }
 +#tabbrowser-tabpanels[splitview] .split-view-panel[column="3"] { order: 4; }
 +#folio-split-layer { position: fixed; inset: 0; pointer-events: none; z-index: 2147483000; }
-+#folio-split-layer > .folio-split-target,
-+#folio-split-layer > .folio-split-zone { position: fixed; opacity: 0; border-radius: 12px; box-sizing: border-box;
-+  transition: left .16s cubic-bezier(.2,.8,.2,1), top .16s cubic-bezier(.2,.8,.2,1), width .16s cubic-bezier(.2,.8,.2,1),
-+    height .16s cubic-bezier(.2,.8,.2,1), opacity .14s ease; }
-+#folio-split-layer > .folio-split-target { outline: 2px solid color-mix(in srgb, var(--folio-accent, #7aa2f7) 55%, transparent); outline-offset: -2px; }
-+#folio-split-layer > .folio-split-zone { display: flex; align-items: center; justify-content: center;
-+  background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 24%, transparent);
-+  border: 2px solid var(--folio-accent, #7aa2f7); color: var(--folio-accent, #7aa2f7);
-+  backdrop-filter: blur(6px); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
-+#folio-split-layer > .folio-split-zone > svg { padding: 12px; border-radius: 999px; background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 18%, rgba(0,0,0,.35));
-+  transition: transform .18s cubic-bezier(.2,.8,.2,1); }
-+#folio-split-layer > .folio-split-zone[side="left"] > svg { transform: rotate(180deg); }
-+#folio-split-layer > .folio-split-zone[side="top"] > svg { transform: rotate(-90deg); }
-+#folio-split-layer > .folio-split-zone[side="bottom"] > svg { transform: rotate(90deg); }
-+#folio-split-layer > .on { opacity: 1; }
-+#folio-split-layer > .folio-split-ghost { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 8px; max-width: 260px;
-+  padding: 7px 12px 7px 9px; border-radius: 10px; background: rgba(20,20,24,.88); color: #fff; font: menu; font-size: 12.5px;
-+  box-shadow: 0 8px 28px rgba(0,0,0,.35); border: 1px solid color-mix(in srgb, var(--folio-accent, #7aa2f7) 45%, transparent);
-+  opacity: 0; transition: opacity .12s ease; }
-+#folio-split-layer > .folio-split-ghost.on { opacity: 1; }
-+#folio-split-layer > .folio-split-ghost > img { width: 16px; height: 16px; flex: none; }
-+#folio-split-layer > .folio-split-ghost > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +/* The grip: a small pill at the top edge of each pane. */
 +#folio-split-layer > .folio-split-grip { position: fixed; pointer-events: auto; width: 44px; height: 14px; margin-left: -22px;
 +  display: flex; align-items: center; justify-content: center; cursor: grab; }
@@ -2387,3 +2380,229 @@
 +.folio-cmd-label { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 +@keyframes folio-cmd-in { from { opacity: 0; transform: translateY(-8px) scale(0.985); } }
 +@media (prefers-reduced-motion: reduce) { .folio-cmd, .folio-cmd-card { animation: none !important; } }
++
++/* ---- "Folio has been updated" moment (2026-12-15): drawn green check, then the changelog opens ---- */
++.folio-updated { position: fixed; inset: 0; z-index: 2147483002; display: grid; place-items: center; pointer-events: auto;
++  background: rgb(0 0 0 / 0.22); animation: folio-wn-fade 220ms ease both; }
++.folio-updated.closing { animation: folio-wn-fade 300ms ease reverse both; }
++.folio-updated-card { display: grid; justify-items: center; gap: 6px; padding: 28px 40px 24px; border-radius: 22px;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white); color: var(--folio-text, #eee);
++  box-shadow: 0 30px 90px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.08);
++  animation: folio-updated-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
++.folio-updated-check svg { display: block; }
++.folio-updated-check circle { stroke: #3ccf74; stroke-width: 3; stroke-dasharray: 145; stroke-dashoffset: 145;
++  animation: folio-updated-draw 600ms 150ms cubic-bezier(0.65, 0, 0.35, 1) forwards; }
++.folio-updated-check path { stroke: #3ccf74; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round;
++  stroke-dasharray: 40; stroke-dashoffset: 40; animation: folio-updated-draw 380ms 650ms cubic-bezier(0.65, 0, 0.35, 1) forwards; }
++.folio-updated-check { width: 56px; height: 56px; margin-bottom: 8px; animation: folio-updated-glow 900ms 900ms ease-out both; border-radius: 50%; }
++.folio-updated-title { font-size: 19px; font-weight: 650; animation: folio-updated-rise 420ms 450ms ease-out both; }
++.folio-updated-sub { font-size: 13px; color: var(--folio-muted, #aaa); animation: folio-updated-rise 420ms 560ms ease-out both; }
++.folio-updated-made { font-size: 11.5px; color: var(--folio-muted, #aaa); opacity: .8; margin-top: 2px; animation: folio-updated-rise 420ms 700ms ease-out both; }
++@keyframes folio-updated-draw { to { stroke-dashoffset: 0; } }
++@keyframes folio-updated-pop { from { opacity: 0; transform: scale(0.86); } }
++@keyframes folio-updated-rise { from { opacity: 0; transform: translateY(6px); } }
++@keyframes folio-updated-glow { 0% { box-shadow: 0 0 0 0 rgb(60 207 116 / 0.45); } 100% { box-shadow: 0 0 0 22px rgb(60 207 116 / 0); } }
++@media (prefers-reduced-motion: reduce) { .folio-updated, .folio-updated-card, .folio-updated-check, .folio-updated-check *, .folio-updated-title, .folio-updated-sub, .folio-updated-made { animation-duration: 1ms !important; animation-delay: 0ms !important; } }
++
++/* ---- Archived tabs view: when to archive (2026-12-15) ---- */
++.folio-archive-when { display: flex; gap: 6px; padding: 4px 10px 10px; }
++.folio-archive-when > button { all: unset; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-align: center; padding: 6px 2px; border-radius: 9px; font-size: 12px;
++  background: rgb(var(--folio-ink, 255 255 255) / 0.06); color: var(--folio-text, #eee); }
++.folio-archive-when > button.on { background: color-mix(in srgb, var(--folio-accent, #8b7dfb) 40%, transparent); }
++.folio-archive-when > button:hover:not(.on) { background: rgb(var(--folio-ink, 255 255 255) / 0.1); }
++
++/* ---- Folio's CSS editor (2026-12-15) ---- */
++.folio-css-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
++.folio-css-title { flex: 1; font-weight: 650; font-size: 14px; }
++.folio-css-switch { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--folio-muted, #aaa); }
++.folio-css-switch > input { accent-color: var(--folio-accent, #8b7dfb); }
++.folio-css-close { all: unset; font-size: 20px; padding: 0 6px; color: var(--folio-muted, #aaa); }
++.folio-css-area { flex: 1; resize: none; border: 0; outline: 0; padding: 12px 16px; background: rgb(0 0 0 / 0.22); color: inherit;
++  font: 13px/1.55 ui-monospace, "JetBrains Mono", monospace; tab-size: 2; }
++
++/* ---- Folio: floating address bar (0.4.1b, folio-drag.js FolioFloat; pref folio.urlbar.float) ----
++   The bar is lifted into the top layer and centered over the page, a little above the middle (like Spotlight / Zen).
++   Its slot keeps its height so the sidebar doesn't move; the page dims behind it; the results drop straight under it. */
++:root[folio-float] #urlbar-container { min-height: var(--folio-float-slot, 32px); }
++:root[folio-float] #urlbar:popover-open {
++  position: fixed !important;
++  inset: auto !important;
++  left: var(--folio-float-x) !important;
++  top: var(--folio-float-y) !important;
++  width: var(--folio-float-w) !important;
++  max-width: none !important;
++  height: auto !important;
++  margin: 0 !important;
++  padding: 0 !important;
++  border: 0 !important;
++  background: none !important;
++  overflow: visible !important;
++  color: var(--toolbar-field-focus-color, var(--toolbar-field-text-color));
++  --urlbar-height: 52px;
++  --urlbar-min-height: 52px;
++  min-height: 52px !important;
++  font-size: 1.12em;
++  animation: folio-float-in 200ms cubic-bezier(0.2, 0, 0, 1);
++}
++:root[folio-float] #urlbar:popover-open > .urlbar-input-container { padding-inline: 14px !important; }
++:root[folio-float] #urlbar:popover-open > .urlbar-background {
++  border-radius: 16px !important;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white) !important;
++  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1) !important;
++  outline: none !important;
++}
++:root[folio-float][folio-float] .urlbarView:popover-open {
++  position-anchor: --urlbar-anchor !important;
++  position-area: block-end center !important;
++  justify-self: stretch !important;
++  inset-inline: 0 !important;
++  width: auto !important;
++  min-width: var(--folio-float-w) !important;
++  margin-top: 10px !important;
++  border-radius: 16px;
++  max-height: calc(100vh - var(--folio-float-y) - 90px) !important;
++  background: color-mix(in srgb, var(--folio-sidebar-bg, #17171b) 94%, white) !important;
++  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.08) !important;
++  animation: folio-results-in 160ms cubic-bezier(0.2, 0, 0, 1);
++}
++#folio-float-scrim { display: none; }
++:root[folio-float] #folio-float-scrim {
++  display: block;
++  position: fixed;
++  inset: 0;
++  z-index: 2147483000;
++  background: rgba(0, 0, 0, 0.38);
++  animation: folio-float-fade 200ms ease-out;
++}
++:root[folio-float-closing] #urlbar:popover-open { animation: folio-float-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards; }
++:root[folio-float-closing] #folio-float-scrim { animation: folio-float-fade-out 160ms ease-in forwards; }
++:root[folio-float-closing] .urlbarView:popover-open { display: none !important; }
++@keyframes folio-float-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
++@keyframes folio-float-out { to { opacity: 0; transform: translateY(6px) scale(0.98); } }
++@keyframes folio-float-fade { from { opacity: 0; } }
++@keyframes folio-float-fade-out { to { opacity: 0; } }
++@media (prefers-reduced-motion: reduce) {
++  :root[folio-float] #urlbar:popover-open, :root[folio-float] #folio-float-scrim { animation: none !important; }
++}
++/* Floating: the bar and its results are two separate cards, so Firefox's joined background (clipped shadow, square
++   bottom corners, the ring around the input) is switched off; otherwise the shadow showed as a hard grey rectangle. */
++:root[folio-float] #urlbar:popover-open > .urlbar-background {
++  clip-path: none !important;
++  inset: 0 !important;
++  border: 0 !important;
++  border-radius: 16px !important;
++}
++:root[folio-float] #urlbar:popover-open > .urlbar-input-container {
++  margin: 0 !important;
++  padding-block: 0 !important;
++  outline: none !important;
++  min-height: 52px;
++}
++:root[folio-float] .urlbarView-background { display: none !important; }
++:root:is([folio-float="newtab"], [folio-float="page"]) #urlbar:popover-open #page-action-buttons { display: none !important; }
++:root[folio-island][folio-float] #navigator-toolbox { opacity: 0 !important; pointer-events: none !important; transition: opacity 150ms ease !important; }
++
++/* ---- Link address in the corner (2026-12-20, Discord suzumio): Firefox's grey system box -> a small chip in Folio's colors,
++   off the window edge. Settings > Look and Feel > Page card hides it (folio.hide.linkaddress, rule near the top). ---- */
++#statuspanel:not([hidden]) { padding: 2em 8px 8px !important; }
++#statuspanel > #statuspanel-label {
++  margin: 0 !important; padding: 4px 10px !important; border: none !important; border-radius: 8px !important;
++  font-size: 12px; color: var(--folio-text, #f1f1f4) !important; background-color: var(--folio-panel-bg, #1c1c22) !important;
++  box-shadow: 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1), 0 4px 14px rgb(0 0 0 / 0.28);
++}
++
++/* ---- Dragging tabs + tiling motion (FolioTabDrag, FolioRowMotion, FolioSplit, 2026-12-20) ---- */
++.folio-drag-hole { visibility: hidden !important; transition: none !important; }
++:root[folio-tab-drag], :root[folio-tab-drag] * { cursor: grabbing !important; }
++:root[folio-tab-drag] .folio-folder-body { overflow: visible; }
++/* A floating copy of a row (its look is copied onto it by the script). */
++#folio-split-layer > .folio-row-float { position: fixed; display: flex; margin: 0 !important; box-sizing: border-box; overflow: hidden;
++  min-width: 0; transition: none; z-index: 5; }
++.folio-row-float > .folio-side-tab-title { flex: 1 1 0; min-width: 0; }
++#folio-split-layer > .folio-row-lift { left: 0; top: 0; will-change: transform; transform-origin: 14% 50%; background: color-mix(in srgb, var(--folio-accent, #9d8cff) 22%, var(--folio-panel-bg, #24222a)) !important;
++  color: var(--folio-text, #f1f1f4) !important; box-shadow: 0 10px 28px rgb(0 0 0 / 0.34), 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1); transition: opacity 0.16s ease; }
++/* Resting on a tab or folder: it opens up to take the tab in. */
++.folio-side-tab, .folio-folder-head, .folio-split-row { transition-property: height, opacity, margin, box-shadow, background-color, scale; transition-duration: 0.18s; }
++.folio-drop-into { background: color-mix(in srgb, var(--folio-accent) 26%, transparent) !important; box-shadow: inset 0 0 0 2px var(--folio-accent) !important; }
++/* Panes on the move: nothing inside takes the pointer, the gap shows Folio's own background. */
++:root[folio-tiling-now] .folio-split-grip { opacity: 0 !important; }
++:root[folio-tiling-now] #tabbrowser-tabpanels { pointer-events: none; }
++:root[folio-tiling-now] #tabbrowser-tabpanels > * { overflow: visible !important; }
++.folio-tile { position: fixed; box-sizing: border-box; overflow: hidden; border-radius: 10px; z-index: 2; contain: strict; }
++.folio-tile > canvas { position: absolute; left: 0; top: 0; }
++.folio-tile-old { z-index: 1; }
++.folio-tile-new { background: var(--folio-panel-bg, #24222a); box-shadow: inset 0 0 0 2px var(--folio-accent); display: flex; align-items: center; justify-content: center;  }
++:root[folio-seethrough] .folio-tile-new, :root[folio-seethrough] .folio-tile-pick { background: color-mix(in srgb, var(--folio-panel-bg, #24222a) 62%, transparent); }
++.folio-tile-new::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--folio-accent); pointer-events: none; }
++.folio-tile-id { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; max-width: 80%; padding: 9px 14px; border-radius: 12px;
++  background: color-mix(in srgb, var(--folio-panel-bg, #1c1c22) 92%, transparent); color: var(--folio-text, #f1f1f4); font: menu; font-size: 13px; box-shadow: 0 6px 22px rgb(0 0 0 / 0.28); }
++.folio-tile-id > img { width: 18px; height: 18px; flex: none; }
++.folio-tile-id > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++/* Picker */
++.folio-tile-pick { pointer-events: auto; background: var(--folio-panel-bg, #24222a); color: var(--folio-text, #f1f1f4); display: flex; align-items: center; justify-content: center; padding: 16px;
++  box-shadow: inset 0 0 0 1px rgb(var(--folio-ink, 255 255 255) / 0.1);  }
++.folio-pick { width: min(400px, 100%); max-height: min(460px, 100%); display: flex; flex-direction: column; gap: 10px; font: menu; font-size: 13px; }
++.folio-pick-top { display: flex; align-items: center; gap: 8px; }
++.folio-pick-input { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 12px; border: none; border-radius: 10px; font: inherit; font-size: 14px; color: inherit;
++  background: rgb(var(--folio-ink, 255 255 255) / 0.08); outline: none; }
++.folio-pick-input:focus { box-shadow: 0 0 0 2px var(--folio-accent); }
++.folio-pick-sides { display: flex; gap: 2px; }
++.folio-pick-side { appearance: none; width: 30px; height: 30px; padding: 0; border: none; border-radius: 8px; background: transparent; display: flex; align-items: center; justify-content: center; opacity: 0.55; }
++.folio-pick-side:hover { opacity: 1; background: rgb(var(--folio-ink, 255 255 255) / 0.08); }
++.folio-pick-side[selected] { opacity: 1; background: var(--folio-accent-soft); }
++.folio-pick-side > i { width: 16px; height: 13px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 3px; color: var(--folio-text, #f1f1f4); background: linear-gradient(currentColor, currentColor) no-repeat; }
++.folio-pick-side[data-side="left"] > i { background-size: 45% 100%; background-position: left; }
++.folio-pick-side[data-side="right"] > i { background-size: 45% 100%; background-position: right; }
++.folio-pick-side[data-side="top"] > i { background-size: 100% 48%; background-position: top; }
++.folio-pick-side[data-side="bottom"] > i { background-size: 100% 48%; background-position: bottom; }
++.folio-pick-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
++.folio-pick-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 9px; flex: none; }
++.folio-pick-row[selected] { background: color-mix(in srgb, var(--folio-accent) 26%, transparent); }
++.folio-pick-row > img { width: 16px; height: 16px; flex: none; -moz-context-properties: fill; fill: currentColor; }
++.folio-pick-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++
++/* Three in a grid: the big pane can sit on any side (folio.split.layout = grid | grid-top | grid-left | grid-right). Two = side by side. */
++#tabbrowser-tabpanels[splitview][folio-split="grid"]:not(:has(> .split-view-panel-active[column="2"])) > .split-view-panel-active { grid-row: 1 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="top"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 2 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="top"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="1"] { grid-area: 2 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="top"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="2"] { grid-area: 2 / 2 / 3 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="left"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="left"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="1"] { grid-area: 1 / 2 / 2 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="left"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="2"] { grid-area: 2 / 2 / 3 / 3 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="right"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="0"] { grid-area: 1 / 1 / 2 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="right"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="1"] { grid-area: 2 / 1 / 3 / 2 !important; }
++#tabbrowser-tabpanels[splitview][folio-split="grid"][folio-split-big="right"]:not(:has(> .split-view-panel-active[column="3"])):has(> .split-view-panel-active[column="2"]) > .split-view-panel-active[column="2"] { grid-area: 1 / 2 / 3 / 3 !important; }
++/* Four in a row of 230 px: icons only, a name would be one letter. */
++.folio-split-row:has(> :nth-child(4)) .folio-side-tab-title { display: none; }
++.folio-split-row:has(> :nth-child(4)) .folio-side-tab { justify-content: center; padding-inline: 4px; }
++/* Compact: the floating sidebar steps aside while a tab is held over the page. */
++:root[folio-tab-drag][folio-tiling-now][folio-sidebar-hidden][folio-peek] #folio-sidebar#folio-sidebar { opacity: 0 !important; transition: opacity 0.16s ease !important; }
++/* Dragging over the page: the four places of the pane under the pointer. */
++.folio-places { position: fixed; pointer-events: none; opacity: 0; transition: opacity 0.14s ease; border-radius: 10px; box-sizing: border-box; overflow: hidden;
++  background: rgb(0 0 0 / 0.16); }
++.folio-places.on { opacity: 1; }
++.folio-place { position: absolute; width: 52px; height: 52px; margin: -26px; display: flex; align-items: center; justify-content: center; border-radius: 16px;
++  background: color-mix(in srgb, var(--folio-panel-bg, #1c1c22) 94%, transparent); color: var(--folio-text, #f1f1f4); box-shadow: 0 6px 20px rgb(0 0 0 / 0.3), 0 0 0 1.5px color-mix(in srgb, var(--folio-text, #f1f1f4) 45%, transparent);
++  transition: scale 0.18s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.14s ease; }
++.folio-place > svg { width: 24px; height: 24px; }
++.folio-place[data-side="left"] { left: 11%; top: 50%; }
++.folio-place[data-side="right"] { left: 89%; top: 50%; }
++.folio-place[data-side="top"] { left: 50%; top: 13%; }
++.folio-place[data-side="bottom"] { left: 50%; top: 87%; }
++.folio-place[data-side="left"] > svg { rotate: 180deg; }
++.folio-place[data-side="top"] > svg { rotate: -90deg; }
++.folio-place[data-side="bottom"] > svg { rotate: 90deg; }
++.folio-places[side] > .folio-place { opacity: 0.8; }
++.folio-places[side="left"] > .folio-place[data-side="left"],
++.folio-places[side="right"] > .folio-place[data-side="right"],
++.folio-places[side="top"] > .folio-place[data-side="top"],
++.folio-places[side="bottom"] > .folio-place[data-side="bottom"]
++ { opacity: 1; scale: 1.18; background: var(--folio-accent, #7aa2f7); color: var(--folio-on-accent, #16161a); }
++.folio-place-zone { position: absolute; box-sizing: border-box; border-radius: 10px; opacity: 0; inset: 0 50% 0 0; transition: opacity 0.12s ease;
++  background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 46%, transparent); border: 3px solid var(--folio-accent, #7aa2f7); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(0 0 0 / 0.2); }
++.folio-places[side] > .folio-place-zone { opacity: 1; }
++.folio-places[side="right"] > .folio-place-zone { inset: 0 0 0 50%; }
++.folio-places[side="top"] > .folio-place-zone { inset: 0 0 50% 0; }
++.folio-places[side="bottom"] > .folio-place-zone { inset: 50% 0 0 0; }
++#folio-split-layer > .folio-grip-chip { position: fixed; left: 0; top: 0; max-width: 240px; will-change: transform; }
++.folio-tile-lit { background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 46%, var(--folio-panel-bg, #24222a)); box-shadow: inset 0 0 0 3px var(--folio-accent, #7aa2f7); }

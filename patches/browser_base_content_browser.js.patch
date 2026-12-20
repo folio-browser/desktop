@@ -1,6 +1,6 @@
 --- a/browser/base/content/browser.js
 +++ b/browser/base/content/browser.js
-@@ -695,7 +695,10 @@
+@@ -705,7 +705,10 @@
  var gBrowserAllowScriptsToCloseInitialTabs = false;
  
  if (AppConstants.platform != "macosx") {

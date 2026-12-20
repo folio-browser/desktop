@@ -1,6 +1,6 @@
 --- a/modules/libpref/init/StaticPrefList.yaml
 +++ b/modules/libpref/init/StaticPrefList.yaml
-@@ -18456,6 +18456,13 @@
+@@ -18583,6 +18583,13 @@
    value: false
    mirror: always
  

@@ -1,0 +1,16 @@
+--- a/browser/base/content/browser-development-helpers.js
++++ b/browser/base/content/browser-development-helpers.js
+@@ -8,10 +8,9 @@
+  */
+ 
+ var DevelopmentHelpers = {
+-  init() {
+-    this.quickRestart = this.quickRestart.bind(this);
+-    this.addRestartShortcut();
+-  },
++  // Folio: off. Folio is built without MOZILLA_OFFICIAL, so this shipped to everyone: Ctrl+Alt+R (Folio's "rotate split")
++  // restarted the whole browser, and File had "Restart (Developer)" (2026-12-20).
++  init() {},
+ 
+   quickRestart() {
+     Services.obs.notifyObservers(null, "startupcache-invalidate");
