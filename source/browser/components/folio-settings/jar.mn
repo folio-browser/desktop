@@ -6,6 +6,8 @@ browser.jar:
   content/browser/folio-settings/about-folio.html (./content/about-folio.html)
   content/browser/folio-settings/about-folio.css (./content/about-folio.css)
   content/browser/folio-settings/about-folio.js (./content/about-folio.js)
+  content/browser/folio-settings/folio-mods-page.js (./content/folio-mods-page.js)
+  content/browser/folio-settings/folio-mods-page.css (./content/folio-mods-page.css)
   content/browser/folio-settings/folio-newtab.html (./content/folio-newtab.html)
   content/browser/folio-settings/folio-newtab.css (./content/folio-newtab.css)
   content/browser/folio-settings/folio-newtab.js (./content/folio-newtab.js)

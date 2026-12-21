@@ -11,6 +11,7 @@ const AUTHOR = Ci.nsIDOMWindowUtils.AUTHOR_SHEET;
 export class FolioPagesChild extends JSWindowActorChild {
   #token = 0;
   #sheet = null;      // { uri }
+  #mod = null;        // FolioMods sheet (uri), on top of whatever the page gets
   #dr = null;         // sandbox
   #wa = null;         // { sb, listener }
   #amo = null;        // MutationObserver relabelling "Add to Firefox" on addons.mozilla.org
@@ -34,6 +35,7 @@ export class FolioPagesChild extends JSWindowActorChild {
     let res;
     try { res = await this.sendQuery("Pages:Init", { href: win.location.href }); } catch (e) { return; }
     if (token !== this.#token || !this.contentWindow) return;
+    this.#setMod(res?.mod || "");
     if (res?.mode === "wa" && this.#wa) { this.#pushWa(res.theme); return; }
     this.#clear(false);
     if (!res || res.mode === "off") return;
@@ -72,6 +74,13 @@ export class FolioPagesChild extends JSWindowActorChild {
     start();
   }
 
+  #setMod(css) {
+    const next = css ? "data:text/css;charset=utf-8," + encodeURIComponent(css) : null, U = this.contentWindow.windowUtils;
+    if (next === this.#mod) return;
+    const old = this.#mod; this.#mod = next;
+    try { if (next) U.loadSheetUsingURIString(next, AUTHOR); } catch (e) { console.warn("Folio Mods sheet:", e); }
+    try { if (old) U.removeSheetUsingURIString(old, AUTHOR); } catch (e) {}
+  }
   #sheetFrom(uri) {
     try { this.contentWindow.windowUtils.loadSheetUsingURIString(uri, AUTHOR); this.#sheet = { uri }; } catch (e) { console.warn("Folio Pages sheet:", e); }
   }

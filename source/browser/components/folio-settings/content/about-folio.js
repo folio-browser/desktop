@@ -742,7 +742,7 @@ function arcCard() {
 // ---- Panes: Zen's category names, in Zen's order ------------------------------------------
 // Groups are separated in the nav like Zen's (main, Firefox-style, then extensions).
 const NAV_GROUPS = [
-  ["looks", "tabs", "keys", "sounds", "ai", "sync", "search", "privacy", "passwords", "downloads", "tabsbrowsing", "perf"],
+  ["looks", "tabs", "mods", "keys", "sounds", "ai", "sync", "search", "privacy", "passwords", "downloads", "tabsbrowsing", "perf"],
   ["access", "languages", "perms", "about"],
   ["ext"],
 ];
@@ -819,6 +819,7 @@ const PANES = [
       { kind: "note", text: "Right-click a tab to hibernate it, or all the others, right away." },
     ] },
   ] },
+  { id: "mods", name: "Mods", icon: "mods", blocks: [{ head: "Mods", bare: true, custom: modsCard, search: "mods themes css community styles" }] },
   { id: "perf", name: "Performance", icon: "perf", blocks: [
     { head: "RAM limiter", bare: true, custom: () => gxLimiter("ram"), search: "performance memory ram limit limiter guard hibernate usage" },
     { head: "CPU limiter", bare: true, custom: () => gxLimiter("cpu"), search: "performance cpu limit limiter cap processor priority yield usage" },
