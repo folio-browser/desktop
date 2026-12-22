@@ -46,6 +46,17 @@ things that always bugged me.
 </tr>
 </table>
 
+## Agents
+
+Give your YouTube channel, your Instagram page or any site a helper that works while you browse.
+
+<img src=".github/assets/agents.webp" alt="An agent has filled in a post and Folio asks before it presses Schedule" width="100%">
+
+- **Plans your posts.** It takes the next picture or video from a folder you pick, on the days you pick.
+- **Answers comments** and reports how the page is doing.
+- **Asks before it posts.** Folio stops it at the button. You press Yes, or it waits.
+- **Your choice of AI.** Claude Code, or a model running on your own computer.
+
 ## Light by design
 
 Measured on the same 8 websites, 5 rounds each, every browser in its default setup on the same laptop
