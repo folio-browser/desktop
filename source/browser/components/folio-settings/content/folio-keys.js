@@ -24,6 +24,7 @@
     ["key_folioSplitLayout", "Split view: change layout (side by side, stacked, grid)", 1],
     ["key_folioSplitRotate", "Split view: swap or rotate the tabs", 1],
     ["key_folioSplitFocusNext", "Split view: go to the next tab in the split", 1],
+    ["key_folioLittleKeep", "Little Folio: keep this link", 1], ["key_folioLittleLater", "Little Folio: save it for later", 1],
     ["key_newNavigatorTab", "New tab", 1], ["key_close", "Close tab", 1], ["key_restoreLastClosedTabOrWindowOrSession", "Reopen closed tab", 1],
     ["key_duplicateTab", "Duplicate tab", 1], ["key_toggleMute", "Mute or unmute tab", 1], ["key_showAllTabs", "Show all tabs", 1],
     ["key_searchTabs", "Search tabs", 1],

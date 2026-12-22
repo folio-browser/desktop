@@ -1,0 +1,15 @@
+--- a/browser/components/sessionstore/SessionStore.sys.mjs
++++ b/browser/components/sessionstore/SessionStore.sys.mjs
+@@ -1794,7 +1794,11 @@
+       this.#windows[this.#windowIds.get(aWindow)].isTaskbarTab = true;
+     }
+ 
+-    if (aWindow.document.documentElement.hasAttribute("mini-window")) {
++    // Little Folio (folio-little) is never saved or restored either
++    if (
++      aWindow.document.documentElement.hasAttribute("mini-window") ||
++      aWindow.document.documentElement.hasAttribute("folio-little")
++    ) {
+       this.#windows[this.#windowIds.get(aWindow)].isMiniWindow = true;
+     }
+ 

@@ -532,3 +532,14 @@ body { transition: background-color 0.4s ease; background: var(--bg); color: var
 
 .folio-sync-qr { display: block; width: 200px; height: 200px; margin: 14px 16px 4px; image-rendering: pixelated; background: #fff; padding: 10px; border-radius: 12px; }
 .folio-sync-code { margin: 4px 16px 8px; width: calc(100% - 32px); box-sizing: border-box; font: 13px monospace; padding: 8px 10px; border-radius: 8px; }
+
+/* Community (0.5.2b) */
+.body.comm { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 24px; }
+.comm-words { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.comm-icon { width: 30px; height: 30px; background: var(--accent); mask: center / contain no-repeat; }
+.comm-words h2 { margin: 14px 0 4px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.comm-words p { margin: 0 0 18px; max-width: 46ch; color: var(--text-2); line-height: 1.5; }
+.comm-btn { min-height: 40px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--field); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease; }
+.comm-btn:hover { background: color-mix(in srgb, var(--accent) 34%, var(--field)); }
+.comm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.body.comm .folio-sync-qr { flex: none; width: 148px; height: 148px; margin: 0; }

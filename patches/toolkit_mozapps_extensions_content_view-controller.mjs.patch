@@ -1,0 +1,13 @@
+--- a/toolkit/mozapps/extensions/content/view-controller.mjs
++++ b/toolkit/mozapps/extensions/content/view-controller.mjs
+@@ -81,6 +81,10 @@
+ 
+   loadView(viewId, replace = false) {
+     viewId = viewId.startsWith("addons://") ? viewId : `addons://${viewId}`;
++    // Folio: no themes, and no Plugins page (DRM has its own switch in Settings), so no page for them (old links and restored tabs land on Extensions)
++    if (/^addons:\/\/[^/]+\/(theme|plugin)$/.test(viewId)) {
++      viewId = "addons://list/extension";
++    }
+     if (viewId == this.currentViewId) {
+       return Promise.resolve();
+     }

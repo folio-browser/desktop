@@ -1,0 +1,14 @@
+--- a/toolkit/modules/LightweightThemeConsumer.sys.mjs
++++ b/toolkit/modules/LightweightThemeConsumer.sys.mjs
+@@ -317,6 +317,11 @@
+     }
+     const manager = lazy.LightweightThemeManager;
+ 
++    // Folio (2026-12-22): no Firefox theme ever paints the window, not an installed one and not one an extension makes (browser.theme.update).
++    if (themeData?.theme && themeData.theme.id !== DEFAULT_THEME_ID) {
++      themeData = { theme: null };
++    }
++
+     // Store user's theme before replacing with aiThemeData or privateThemeData.
+     this._lastData = themeData;
+     let isPrivateThemeActive = false;

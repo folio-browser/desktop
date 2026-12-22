@@ -85,6 +85,8 @@ export class FolioClaudeChild extends JSWindowActorChild {
         case "find": return this.find(d);
         case "act": return await this.act(d);
         case "info": return this.info();
+        case "peek": return this.peek(d);
+        case "upload": return this.upload(d);
       }
     } catch (e) {
       return { error: String(e && e.message || e) };
@@ -120,6 +122,47 @@ export class FolioClaudeChild extends JSWindowActorChild {
       scroll: { x: Math.round(w.scrollX), y: Math.round(w.scrollY), maxY: Math.round(this.doc.documentElement.scrollHeight - w.innerHeight) },
       viewport: { w: w.innerWidth, h: w.innerHeight },
     };
+  }
+
+  // ---- agents: what would this step press? (FolioAgents.classify decides if the person is asked first) ----
+  peek({ ref, enter, _under }) {
+    let el = ref ? this.el(ref) : this.doc.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    const up = (n, sel) => { for (let x = n; x; x = x.parentElement || x.getRootNode?.().host) if (x.matches?.(sel)) return x; return null; };
+    const host = this.doc.location.host.replace(/^www\./, "");
+    if (!el) return { host, label: "" };
+    const writes = el.localName === "textarea" || el.isContentEditable || (el.localName === "input" && !/^(button|submit|checkbox|radio|search|image|reset)$/.test(el.type));
+    if (enter && writes) {
+      const search = el.type === "search" || /search/i.test(`${el.getAttribute("role") || ""} ${el.name || ""} ${el.id} ${el.getAttribute("aria-label") || ""} ${el.placeholder || ""}`) || !!up(el, "[role=search]");
+      const lines = el.isContentEditable || el.localName === "textarea";
+      return { host, label: "Enter", send: !search && (lines || !!el.form), button: false };
+    }
+    // A click lands on whatever is at the element's middle, so that is judged too: a box around the Post button is a way to Post.
+    if (ref && !enter && !_under) {
+      const { x, y } = this.center(el), hit = this.hitAt(x, y);
+      const mine = this.peek({ ref, _under: el });
+      return hit && hit !== el ? { ...mine, under: this.peek({ ref, _under: hit }) } : mine;
+    }
+    if (_under) el = _under;
+    const b = up(el, "button, a, [role=button], [role=menuitem], [role=link], input[type=submit], input[type=button], [role=option], [role=tab], [tabindex='0']") || el;
+    const pane = /^(option|tab|radio)$/.test(b.getAttribute("role") || ""); // choosing "Schedule" in a list isn't pressing Schedule
+    const outer = up(b, "[id$='-button']");
+    return { host, label: clean(b.value && b.localName === "input" ? b.value : this.name(b) || b.textContent), id: b.id || outer?.id || "", href: b.localName === "a" ? b.getAttribute("href") || "" : "", button: !pane };
+  }
+  // A file for the page, as if the person had picked it. File fields are usually hidden behind a button, often inside shadow roots.
+  async upload({ ref, file }) {
+    const all = [];
+    const walk = root => { for (const n of root.querySelectorAll("*")) { if (n.localName === "input" && n.type === "file") all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } };
+    const near = ref ? this.el(ref) : null;
+    if (near?.localName === "input" && near.type === "file") all.push(near); else walk(this.doc);
+    const fits = n => !n.accept || n.accept.split(",").some(a => { a = a.trim().toLowerCase(); return a.startsWith(".") ? file.name.toLowerCase().endsWith(a) : a.endsWith("/*") ? file.type.startsWith(a.slice(0, -1)) : a === file.type; });
+    const el = all.filter(n => !n.disabled && fits(n)).pop();
+    if (!el) return { ok: false, error: all.length ? `the page's file field doesn't take ${file.name} (${file.type || "unknown type"})` : "the page has no file field yet: open its upload box first" };
+    el.mozSetFileArray([file]);
+    el.dispatchEvent(new this.win.Event("input", { bubbles: true, composed: true }));
+    el.dispatchEvent(new this.win.Event("change", { bubbles: true }));
+    await new Promise(r => this.win.setTimeout(r, 800));
+    return { ok: true, file: file.name };
   }
 
   // ---- what a person can see ----
@@ -180,7 +223,7 @@ export class FolioClaudeChild extends JSWindowActorChild {
     return ROLE_OF_TAG[tag] || null;
   }
   editRoot(el) { let n = el; while (n.parentElement?.isContentEditable) n = n.parentElement; return n; }
-  name(el, stats) {
+  name(el, stats = { hidden: 0, injection: 0, secrets: 0 }) {
     let n = el.getAttribute("aria-label");
     if (!n && el.hasAttribute("aria-labelledby")) {
       n = el.getAttribute("aria-labelledby").split(/\s+/).map(id => this.doc.getElementById(id)?.textContent || "").join(" ");
@@ -219,6 +262,8 @@ export class FolioClaudeChild extends JSWindowActorChild {
     return null;
   }
   interactive(el) {
+    // <label>Title <input></label>: the box is the thing to use, not the words around it (custom checkboxes hide theirs: the label stays)
+    if (el.localName === "label" && el.control && el.contains(el.control) && this.shown(el.control)) return false;
     if (INTERACTIVE.has(el.localName)) return !(el.localName === "a" && !el.hasAttribute("href")) && !(el.localName === "input" && el.type === "hidden");
     if (el.isContentEditable && el === this.editRoot(el)) return true;
     const r = el.getAttribute("role");
@@ -347,6 +392,17 @@ export class FolioClaudeChild extends JSWindowActorChild {
     const x = r.left + Math.min(r.width / 2, r.width - 1), y = r.top + Math.min(r.height / 2, r.height - 1);
     return { x, y, r };
   }
+  hitAt(x, y) {
+    let hit = this.doc.elementFromPoint(x, y);
+    while (hit?.openOrClosedShadowRoot) { const n = hit.openOrClosedShadowRoot.elementFromPoint(x, y); if (!n || n === hit) break; hit = n; }
+    return hit;
+  }
+  // A place to write text. Buttons, ticks and file fields are inputs too, but typing must never press them (0.5.2b: it did).
+  writable(el) {
+    if (el.localName === "textarea") return true;
+    if (el.localName === "input") return !/^(button|submit|reset|image|checkbox|radio|file|range|color|hidden)$/.test(el.type);
+    return !/^(button|a|select)$/.test(el.localName) && !/^(button|link|menuitem|option|tab|radio|checkbox|switch)$/.test(el.getAttribute("role") || "") && (el.isContentEditable || !!this.editRoot(el)?.isContentEditable);
+  }
   // Which element a person's click there would actually hit (a cookie banner over the button, say).
   hitCheck(el, x, y) {
     // What a person's click there would hit. Only a real overlay blocks: a fixed/sticky layer (cookie banner, bar) or an
@@ -450,11 +506,13 @@ export class FolioClaudeChild extends JSWindowActorChild {
       return { ok: true, value: clean(opt.textContent) };
     }
     if (kind === "type") {
+      if (!this.writable(el)) return { ok: false, error: `${ref} is not a text field. Nothing was pressed.` };
       const { x: cx, y: cy } = this.center(el);
       if (this.doc.activeElement !== el && !el.contains(this.doc.activeElement)) {
         const blocked = this.hitCheck(el, cx, cy);
         if (blocked) return { ok: false, error: `can't type into ${ref}: it is ${blocked}.` };
-        this.mouse("mousedown", cx, cy); this.mouse("mouseup", cx, cy);
+        const hit = this.hitAt(cx, cy);
+        if (!hit?.closest("button, a, [role=button], input[type=submit]")) { this.mouse("mousedown", cx, cy); this.mouse("mouseup", cx, cy); }
         el.focus?.();
       }
       const at = [cx, cy];

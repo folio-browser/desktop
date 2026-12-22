@@ -1,9 +1,18 @@
 --- a/browser/actors/ClickHandlerParent.sys.mjs
 +++ b/browser/actors/ClickHandlerParent.sys.mjs
-@@ -98,6 +98,17 @@
+@@ -98,6 +98,26 @@
        /* Skip invalid URIs. */
      }
  
++    if (data.folioLittle && /^https?:/i.test(data.href) && !window.PrivateBrowsingUtils.isWindowPrivate(window)) {
++      ChromeUtils.importESModule("resource:///modules/FolioLittle.sys.mjs").FolioLittle.open(data.href, {
++        opener: window,
++        principal: data.triggeringPrincipal,
++        userContextId: Number(browser.getAttribute("usercontextid")) || 0,
++      });
++      return;
++    }
++
 +    // Folio Glance: Alt+click previews the link in a floating card (folio-glance.js).
 +    if (data.folioGlance && window.FolioGlance) {
 +      window.FolioGlance.open(data.href, {

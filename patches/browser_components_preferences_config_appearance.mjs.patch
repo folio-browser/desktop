@@ -1,0 +1,17 @@
+--- a/browser/components/preferences/config/appearance.mjs
++++ b/browser/components/preferences/config/appearance.mjs
+@@ -359,14 +359,6 @@
+     iconSrc: "chrome://browser/skin/customize.svg",
+     headingLevel: 2,
+     items: [
+-      {
+-        id: "web-appearance-manage-themes-link",
+-        l10nId: "browser-theme-manage-link",
+-        control: "moz-box-link",
+-        controlAttrs: {
+-          href: "about:addons",
+-        },
+-      },
+     ],
+   },
+   browserIconEntry: {

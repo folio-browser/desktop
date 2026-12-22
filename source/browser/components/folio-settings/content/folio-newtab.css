@@ -203,3 +203,16 @@ body.has-wallpaper .clock { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 24
 .nt-toggle input:focus-visible + .nt-switch { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Match wallpaper: the user's picture as the F-style glass shape (mask set from JS), a little larger than the F. */
 .mark.own-shape { width: 180px; height: 180px; mask-size: contain; mask-position: center; mask-repeat: no-repeat; }
+
+/* The phone / Discord / Ko-fi card (0.5.2b), bottom right */
+.nt-card { position: fixed; right: 24px; bottom: 24px; z-index: 4; width: 330px; display: grid; grid-template-columns: 24px 1fr 26px; column-gap: 14px; padding: 16px 14px 16px 18px; border-radius: 18px; color: var(--text);
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--field) 82%, transparent); backdrop-filter: blur(24px) saturate(1.5); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28); animation: menu-in 0.35s 0.5s ease both; }
+.nt-card-icon { width: 24px; height: 24px; margin-top: 1px; background: color-mix(in srgb, var(--accent) 70%, var(--text)); mask: center / contain no-repeat; }
+.nt-card-words { display: flex; flex-direction: column; gap: 3px; font-size: 14px; line-height: 1.45; } .nt-card-words b { font-size: 15px; font-weight: 650; } .nt-card-words span { color: var(--text); opacity: 0.75; }
+.nt-card-go { grid-column: 2; justify-self: start; margin-top: 12px; min-height: 34px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; background: color-mix(in srgb, var(--accent) 34%, transparent); transition: background .15s; }
+.nt-card-go:hover { background: color-mix(in srgb, var(--accent) 52%, transparent); }
+.nt-card-x { grid-area: 1 / 3; position: relative; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px; color: var(--text); background: none; opacity: 0.6; cursor: pointer; } .nt-card-x:hover { opacity: 1; background: color-mix(in srgb, var(--text) 12%, transparent); }
+.nt-card-x::before { content: ""; position: absolute; inset: 6px; background: currentColor; mask: url(chrome://browser/content/folio-settings/icons/x.svg) center / contain no-repeat; }
+.nt-card :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .nt-card.closing { animation: saved-out .22s ease forwards; }
+@media (max-width: 1180px) { .nt-card { bottom: 104px; } }
+@media (prefers-reduced-motion: reduce) { .nt-card, .nt-card.closing { animation: none; } }

@@ -1,18 +1,11 @@
 --- a/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
 +++ b/toolkit/mozapps/extensions/internal/XPIProvider.sys.mjs
-@@ -2791,6 +2791,16 @@
+@@ -2791,6 +2791,9 @@
          );
        }
  
 +      // Folio: site theming (Folio Pages, the WhatsApp skin) is native now (FolioPages.sys.mjs window actor), no add-ons.
-+      if (AppConstants.platform != "android") {
-+        // WhatsApp Audio Stickers (MIT, KaraBala10): ships OFF, the user turns it on in Extensions and themes.
-+        this.maybeInstallBuiltinAddon(
-+          "whatsapp-audio-stickers@karabala10",
-+          "1.0.0",
-+          "resource://folio-stickers/"
-+        );
-+      }
++      // Folio ships no extensions at all (Sammy 2026-12-22): WhatsApp Audio Stickers is gone; folio-window.js takes it out of old profiles.
 +
        resolveProviderReady(Promise.all(this.startupPromises));
  

@@ -162,12 +162,62 @@ window.NT = (() => {
     bottom().append(g);
   }
 
+  // ---- One small card, at most three in a lifetime (0.5.2b, Sammy): the phone app, a few days later the Discord, after two
+  // weeks Ko-fi. Each is there for one day or until it's closed or used, then never again. folio.newtab.cards remembers.
+  const DAY = 86400000, CARDS_PREF = "folio.newtab.cards";
+  const CARDS = [
+    { id: "phone", after: 0, icon: "android", title: "Folio is on Android too", text: "Your spaces, bookmarks and open tabs, on your phone.", go: "Get it", url: "about:folio#community",
+      skip: () => P.getStringPref("folio.sync.key", "") !== "" },
+    { id: "discord", after: 3, icon: "discord", title: "Folio has a Discord", text: "Ask for features, report bugs and talk to the person who makes Folio.", go: "Join", url: "https://discord.gg/NCdM68y3Xa" },
+    { id: "kofi", after: 14, icon: "kofi", title: "Support Folio", text: "Made by one person, with no ads, tracking or investors. You can help keep it going.", go: "Ko-fi", url: "https://ko-fi.com/sammynashed" },
+  ];
+  const cardState = () => { try { return JSON.parse(P.getStringPref(CARDS_PREF, "{}")) || {}; } catch (e) { return {}; } };
+  const saveCards = (s) => P.setStringPref(CARDS_PREF, JSON.stringify(s));
+  function dueCard(s, now) {
+    const first = s.start || now;
+    return CARDS.find((c) => {
+      const at = s[c.id];
+      if (at === "done") return false;
+      if (at) return now - at < DAY;                                   // its one day
+      return now - first >= c.after * DAY && !c.skip?.();
+    });
+  }
+  async function applyCard() {
+    if (window.browsingContext?.usePrivateBrowsing || document.visibilityState !== "visible") return;
+    const now = Date.now(); let s = cardState();
+    if (!s.start) {
+      // A brand new Folio stays quiet for its first day; everyone else starts now.
+      let made = 0;
+      try { made = await (await ChromeUtils.importESModule("resource://gre/modules/ProfileAge.sys.mjs").ProfileAge()).created; } catch (e) {}
+      s = cardState();
+      if (!s.start) { s.start = now - made < DAY ? made + DAY : now; saveCards(s); }
+    }
+    const c = dueCard(s, now), old = document.querySelector(".nt-card");
+    if (old?.dataset.id === c?.id) return;
+    old?.remove();
+    if (!c || s.start > now) return;
+    if (!s[c.id]) { s[c.id] = now; saveCards(s); }
+    const done = () => { const t = cardState(); t[c.id] = "done"; saveCards(t); };
+    const card = el("aside", { class: "nt-card", "aria-label": c.title }, el("i", { class: "nt-card-icon" }),
+      el("div", { class: "nt-card-words" }, el("b", {}, c.title), el("span", {}, c.text)),
+      el("button", { class: "nt-card-go", type: "button", onclick: () => { done(); window.browsingContext.topChromeWindow.openTrustedLinkIn(c.url, "tab"); } }, c.go),
+      el("button", { class: "nt-card-x", type: "button", "aria-label": "Close", onclick: done }));
+    card.dataset.id = c.id;
+    card.querySelector(".nt-card-icon").style.maskImage = `url("chrome://browser/content/folio-settings/icons/${c.icon}.svg")`;
+    document.body.append(card);
+  }
+  function cardChanged() {   // closed here or on another tab: leave everywhere
+    const card = document.querySelector(".nt-card");
+    if (card && cardState()[card.dataset.id] === "done") { card.classList.add("closing"); setTimeout(() => card.remove(), 220); }
+  }
+
   function applyClock() { document.querySelector(".clock").hidden = !P.getBoolPref("folio.newtab.showClock", true); }
 
   async function init() {
     if (ownPage()) return;
-    applyClock(); applyLogo(); applySaved(); applyGreeting();
-    for (const [pref, fn] of [["folio.saved.todayMB", applySaved], ["folio.newtab.saved", applySaved], ["folio.newtab.logo", applyLogo], ["folio.newtab.logoMatch", applyLogo], ["folio.newtab.showClock", applyClock]]) {
+    applyClock(); applyLogo(); applySaved(); applyGreeting(); applyCard();
+    document.addEventListener("visibilitychange", applyCard);
+    for (const [pref, fn] of [["folio.saved.todayMB", applySaved], ["folio.newtab.saved", applySaved], ["folio.newtab.logo", applyLogo], ["folio.newtab.logoMatch", applyLogo], ["folio.newtab.showClock", applyClock], [CARDS_PREF, cardChanged]]) {
       P.addObserver(pref, fn);
       window.addEventListener("unload", () => P.removeObserver(pref, fn), { once: true });
     }

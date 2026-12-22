@@ -1,0 +1,41 @@
+--- a/toolkit/mozapps/extensions/content/components/addon-list.mjs
++++ b/toolkit/mozapps/extensions/content/components/addon-list.mjs
+@@ -243,33 +243,12 @@
+     });
+     messageContainer.appendChild(a);
+ 
+-    // Empty extensions list promo shown when Nova is enabled.
+-    let emptyExtensionsListPromo = document.createElement("addons-promo");
+-    emptyExtensionsListPromo.id = "empty-addons-promo";
+-    emptyExtensionsListPromo.imageSrc =
+-      "chrome://mozapps/skin/extensions/kit-addons.svg";
+-    emptyExtensionsListPromo.imageAlignment = "start";
+-    emptyExtensionsListPromo.textCentered = true;
+-    document.l10n.setAttributes(
+-      emptyExtensionsListPromo,
+-      "list-empty-get-extensions-promo"
+-    );
+-    let promoBoxBtn = document.createElement("moz-button");
+-    promoBoxBtn.size = "large";
+-    promoBoxBtn.slot = "actions";
+-    promoBoxBtn.onclick = () =>
+-      openAmoInTab(null, {
+-        utmContent: "find-more-promo-empty-list",
+-      });
+-    document.l10n.setAttributes(
+-      promoBoxBtn,
+-      "list-empty-get-extensions-promo-button"
+-    );
+-    emptyExtensionsListPromo.append(promoBoxBtn);
+-
++    // Folio: nobody is told to go and get extensions (Sammy 2026-12-22): one plain line, no fox, no button.
+     const emptyStateFragment = document.createDocumentFragment();
+-    emptyStateFragment.appendChild(messageContainer);
+-    emptyStateFragment.appendChild(emptyExtensionsListPromo);
++    const none = document.createElement("p");
++    none.id = "folio-no-extensions";
++    document.l10n.setAttributes(none, "folio-no-extensions");
++    emptyStateFragment.appendChild(none);
+     return emptyStateFragment;
+   }
+ 

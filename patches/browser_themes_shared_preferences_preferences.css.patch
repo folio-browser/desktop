@@ -1,9 +1,11 @@
 --- a/browser/themes/shared/preferences/preferences.css
 +++ b/browser/themes/shared/preferences/preferences.css
-@@ -1158,3 +1158,6 @@
+@@ -1158,3 +1158,8 @@
      grid-template-columns: 1fr;
    }
  }
 +
 +/* Folio: opened from Folio Settings = this one page only (preferences.js, folio-single). */
 +:root[folio-single] :is(#categories, #searchInput, .sticky-inner-container > search-container, #nav-separator) { display: none !important; }
++/* Folio suggests no extensions and collects nothing (Sammy 2026-12-22): no switches for Mozilla's versions of either. */
++:root[folio-single] :is(#dataCollectionCategory, #cfrRecommendations, #cfrRecommendations-features) { display: none !important; }

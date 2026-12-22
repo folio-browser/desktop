@@ -47,6 +47,7 @@ export const FolioPages = {
   _index: null,        // [{site, matchers}] from the raw userstyle sources (palette independent)
   _files: null,        // std / mediawiki libs + chatgpt recipe (text), read once
   _blocks: new Map(),  // site -> compiled blocks for the current palette
+  _palettes: new Map(), // colors -> {roles, blocks}: the last few spaces, so switching back compiles nothing
   _inflight: new Map(),
   _wlb: null, _win: null, _closeTimer: 0, _busy: 0,
   _wa: null,           // { rev, theme }
@@ -67,7 +68,7 @@ export const FolioPages = {
         safeForUntrustedWebProcess: true,
       });
     } catch (e) { /* registered already (second window) */ }
-    const again = () => { clearTimeout(this._timer); this._timer = setTimeout(() => this._refresh().then(() => this._broadcast()), 400); };
+    const again = () => { clearTimeout(this._timer); this._timer = setTimeout(() => this._refresh().then(() => this._broadcast()), 60); }; // 60 ms: enough to join the wallpaper and palette prefs of one switch (was 400: pages kept the old space's colors for 0.7 s)
     for (const p of [PREF_WALL, PREF_PAL, PREF_SEE, PREF_ON, PREF_HOSTS]) Services.prefs.addObserver(p, again);
     const { FolioMods } = ChromeUtils.importESModule("resource:///modules/FolioMods.sys.mjs");
     FolioMods.start(); FolioMods.onChange(() => this._broadcast());
@@ -85,29 +86,37 @@ export const FolioPages = {
     const see = Services.prefs.getBoolPref(PREF_SEE, false);
     const colors = readColors();
     if (!wall && !see) { // no wallpaper theme and no see-through: sites are left alone
-      if (this._roles) { this._roles = null; this._rev = ""; this._blocks.clear(); this._wa = null; }
+      if (this._roles) { this._roles = null; this._rev = ""; this._blocks = new Map(); this._wa = null; }
       return;
     }
     if (wall && !okColors(colors)) return; // Folio publishes the palette right after the wallpaper changes: wait for it
     const own = okColors(colors) ? colors : FALLBACK;
     const rev = (wall || "desktop") + own.accent + own.sidebarBg;
     if (rev === this._rev) return;
+    const known = this._palettes.get(JSON.stringify(own));
+    if (known) return this._use(known.roles, own, rev);
     // Startup (2026-12-16): the roles only change with the wallpaper/accent, so the last result is kept in a pref and reused.
     // Before, every launch opened the windowless compiler (Less + the color library) before the first frame: ~20 ms.
     try {
       const c = JSON.parse(Services.prefs.getStringPref(PREF_ROLES_CACHE, "{}"));
       if (c.rev === rev + "|" + Services.appinfo.appBuildID && c.roles) {
-        this._roles = c.roles; this._colors = own; this._rev = rev;
-        this._blocks.clear(); this._inflight.clear(); this._wa = null;
+        this._use(c.roles, own, rev);
         return;
       }
     } catch (e) {}
     try {
       const roles = JSON.parse(await this._compiler(w => w.__folio.roles(own)));
       try { Services.prefs.setStringPref(PREF_ROLES_CACHE, JSON.stringify({ rev: rev + "|" + Services.appinfo.appBuildID, roles })); } catch (e) {}
-      this._roles = roles; this._colors = own; this._rev = rev;
-      this._blocks.clear(); this._inflight.clear(); this._wa = null;
+      this._use(roles, own, rev);
     } catch (e) { console.warn("Folio Pages: palette failed:", e); }
+  },
+
+  _use(roles, own, rev) {
+    const key = JSON.stringify(own), kept = this._palettes.get(key) || { roles, blocks: new Map() };
+    this._palettes.delete(key); this._palettes.set(key, kept);
+    if (this._palettes.size > 6) this._palettes.delete(this._palettes.keys().next().value);
+    this._roles = roles; this._colors = own; this._rev = rev; this._blocks = kept.blocks;
+    this._inflight = new Map(); this._wa = null;
   },
 
   // ---- the throw-away compiler window ---------------------------------------------------------------------------
@@ -160,7 +169,7 @@ export const FolioPages = {
   async _site(site) {
     if (this._blocks.has(site)) return this._blocks.get(site);
     if (this._inflight.has(site)) return this._inflight.get(site);
-    const rev = this._rev, roles = this._roles;
+    const roles = this._roles, store = this._blocks, inflight = this._inflight; // of this palette, whatever comes next
     const job = (async () => {
       const lib = await this._lib();
       const pJson = JSON.stringify(roles);
@@ -173,10 +182,10 @@ export const FolioPages = {
         const src = await this._text(`styles/${site}/catppuccin.user.less`);
         blocks = JSON.parse(await this._compiler(w => w.__folio.site(pJson, lib.std, lib.mw, src)));
       }
-      if (rev === this._rev) this._blocks.set(site, blocks); // a palette change mid-compile throws the result away
+      store.set(site, blocks);
       return blocks;
-    })().finally(() => this._inflight.delete(site));
-    this._inflight.set(site, job);
+    })().finally(() => inflight.delete(site));
+    inflight.set(site, job);
     return job;
   },
   async stylesFor(u) {

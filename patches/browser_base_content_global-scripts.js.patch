@@ -1,6 +1,6 @@
 --- a/browser/base/content/global-scripts.js
 +++ b/browser/base/content/global-scripts.js
-@@ -20,6 +20,29 @@
+@@ -20,6 +20,30 @@
    Services.scriptloader.loadSubScript("chrome://global/content/editMenuOverlay.js", this);
    Services.scriptloader.loadSubScript("chrome://browser/content/utilityOverlay.js", this);
    Services.scriptloader.loadSubScript("chrome://browser/content/browser-sets.js", this);
@@ -25,6 +25,7 @@
 +  Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-keys.js", this);
 +  try { Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-glance.js", this); } catch (e) { console.error("Folio: folio-glance.js", e); }
 +  try { Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-routing.js", this); } catch (e) { console.error("Folio: folio-routing.js", e); }
++  try { Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-little.js", this); } catch (e) { console.error("Folio: folio-little.js", e); }
 +  try { Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-zen.js", this); } catch (e) { console.error("Folio: folio-zen.js", e); }
 +  try { Services.scriptloader.loadSubScript("chrome://browser/content/folio-settings/folio-share.js", this); } catch (e) { console.error("Folio: folio-share.js", e); }
    if (AppConstants.platform == "macosx") {

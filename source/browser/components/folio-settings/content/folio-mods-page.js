@@ -14,8 +14,8 @@ const SAMPLE = `:host{all:initial;display:block}*{box-sizing:border-box}
 .w{width:640px;height:400px;display:flex;overflow:hidden;font:13px system-ui,"Noto Sans",sans-serif;color:var(--mod-text);background:var(--mod-bg);user-select:none}
 #folio-sidebar{width:190px;flex:none;padding:12px 8px;display:flex;flex-direction:column;background:color-mix(in srgb,var(--mod-accent) 7%,var(--mod-bg))}
 #urlbar{height:32px;margin-bottom:10px;border-radius:10px;padding:0 12px;line-height:32px;background:color-mix(in srgb,var(--mod-text) 10%,transparent);font-size:12px}
-.folio-side-tab{display:flex;align-items:center;gap:9px;min-height:34px;padding:0 10px;border-radius:9px;margin-block:1px}
-.folio-side-tab[selected]{background:color-mix(in srgb,var(--mod-text) 15%,transparent)}
+.folio-side-tab{display:flex;align-items:center;gap:9px;min-height:34px;padding:0 10px;margin-block:1px}
+.folio-side-tab[selected]{box-shadow:inset 3px 0 var(--mod-accent)}.folio-side-tab[selected] .folio-side-tab-title{color:var(--mod-accent);font-weight:600}
 .folio-side-tab-icon{width:16px;height:16px;border-radius:4px;flex:none}.folio-side-tab-title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mod-text)}
 #tabbrowser-tabbox{flex:1;margin:8px 8px 8px 2px;border-radius:10px;overflow:hidden;background:#fff;color:#1d1d22;padding:26px 30px;box-shadow:0 4px 16px rgb(0 0 0/.25)}
 h4{margin:0 0 12px;font:600 25px Georgia,"Noto Serif",serif}i{display:block;height:170px;border-radius:8px;margin-bottom:14px;background:linear-gradient(160deg,var(--mod-accent),var(--mod-bg))}p{margin:0;line-height:1.55}`;
@@ -64,6 +64,8 @@ function preview(tag, m, { wipe = false, palette } = {}) {
 }
 
 const PALETTES = [null, ...SHOTPALS.slice(1)];
+const SUBMIT = "https://github.com/folio-browser/mods/issues/new?template=new-mod.yml", GUIDE = "https://github.com/folio-browser/mods#readme";
+const mLink = (cls, text, url) => { const b = mk("button", cls, text); b.addEventListener("click", () => browserWin()?.openTrustedLinkIn(url, "tab")); return b; };
 const ui = {
   tab: "all", one: null, filter: "All", q: "", hero: 0, error: "", busy: new Set(), root: null, scroll: 0,
   mods() { return FolioMods.catalog?.mods.map(m => ({ ...m.meta, pick: m.pick, builtin: m.builtin })) || []; },
@@ -99,12 +101,13 @@ const ui = {
     if (this.one && this.find(this.one)) r.append(...this.drawOne(this.find(this.one)));
     else {
       const ups = FolioMods.updates().length;
-      r.append(mk("div", "mods-head", el("h1", null, "Mods"), this.seg([["all", "Discover"], ["mine", "Installed", ups]], this.tab, v => { this.tab = v; })), ...(this.tab === "all" ? this.drawAll() : this.drawMine()));
+      r.append(mk("div", "mods-head", el("h1", null, "Mods"), mk("div", "macts", this.tab === "all" && this.mods().length ? mLink("mghost", "Submit a mod", SUBMIT) : null, this.seg([["all", "Discover"], ["mine", "Installed", ups]], this.tab, v => { this.tab = v; }))), ...(this.tab === "all" ? this.drawAll() : this.drawMine()));
     }
     this.sync();
   },
   drawAll() {
     const mods = this.mods();
+    if (!mods.length && FolioMods.catalog) return [this.invite()];
     if (!mods.length) {
       const n = mk("div", "mnone", this.error || "Getting the mods…");
       if (this.error) { const b = mk("button", "mcta", "Try again"); b.addEventListener("click", () => this.load()); n.append(b); }
@@ -131,10 +134,19 @@ const ui = {
     out.push(el("h2", "mh", "All mods"), mk("div", "mbar", find, this.seg(["All", "Websites", "Folio"].map(f => [f, f]), this.filter, v => { this.filter = v; })), grid, none);
     return out;
   },
+  // No mods yet: the same stage as the banner, with Folio's own window going through other wallpapers' colors.
+  invite() {
+    clearTimeout(this.timer);
+    const h = el("div", "mhero minvite"), s = scene("after", null), win = mk("div", "mpv", s); mFit.observe(win);
+    h.append(mk("div", "msay", el("strong", null, "Be the first to make a mod"), el("p", null, "Restyle a website, or Folio itself. When it's approved, everyone finds it here, with your name on it."),
+      mk("div", "mbtns", mLink("mcta", "Submit a mod", SUBMIT), mLink("mghost", "How to make one", GUIDE))), win);
+    let i = 0; const next = () => { if (!h.isConnected) return; if (!document.hidden) { win.animate([{ opacity: 1 }, { opacity: .35 }, { opacity: 1 }], { duration: 700, easing: "ease-in-out" }); setTimeout(() => s.repaint(PALETTES[++i % PALETTES.length] || undefined), 350); } this.timer = setTimeout(next, 5000); };
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) this.timer = setTimeout(next, 5000);
+    return h;
+  },
   heroInto(h, picks) {
     clearTimeout(this.timer); this.hero %= picks.length;
-    const m = picks[this.hero], pal = PALETTES[this.hero % PALETTES.length] || undefined, c = FolioMods.colors(pal);
-    h.style.setProperty("--accent", c.accent); h.style.setProperty("--base", c.bg); h.style.setProperty("--mink", c["on-accent"]); h.style.color = c.text; h.style.setProperty("--text-2", c.muted);
+    const m = picks[this.hero], pal = PALETTES[this.hero % PALETTES.length] || undefined;
     const b = mk("button", "mcta"); b.dataset.turn = m.id; b.addEventListener("click", () => this.set(m.id, !this.isOn(m.id)));
     const dots = mk("div", "mdots", ...picks.map((p, i) => { const d = mLabel(mk("button"), p.name); d.setAttribute("aria-pressed", i === this.hero); d.addEventListener("click", () => { this.hero = i; this.heroInto(h, picks); this.sync(); }); return d; }));
     h.replaceChildren(mk("div", "msay", mk("span", "mpick", mIcon("star"), "Sammy's pick"), el("strong", null, m.name), el("p", null, m.desc), b), preview("button", m, { wipe: true, palette: pal }), picks.length > 1 ? dots : "");

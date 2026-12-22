@@ -24,6 +24,7 @@ var FolioSidebar = {
     const side = document.getElementById("folio-sidebar");
     if (side) side.style.width = (icons ? this.ICON_WIDTH : Services.prefs.getIntPref(this.WIDTH_PREF, 260)) + "px";
     document.documentElement.toggleAttribute("folio-sidebar-icons", icons);
+    document.documentElement.toggleAttribute("folio-tabs-quiet", Services.prefs.getStringPref("folio.tabs.style", "quiet") !== "boxes");
     if (this._hidden === undefined) {
       // First call (window opening): no animation.
       this._hidden = hidden;
@@ -237,7 +238,8 @@ var FolioSidebar = {
   // "Folio has been updated" (2026-12-14, Sammy: Zen shows what changed after every update). Shown once per new build,
   // never on a first run. Newest release first; keep each list short and in users' words.
   WHATS_NEW: [
-    { build: "beta5.1", title: "0.5.1b" },  // the "Folio has been updated" card subtitle: RAISE THIS every release
+    { build: "beta5.2", title: "0.5.2b" },  // the "Folio has been updated" card subtitle: RAISE THIS every release
+    { build: "beta5.1", title: "0.5.1b" },
     { build: "beta5", title: "0.5b" },
     { build: "beta4.2", title: "0.4.2b" },
     { build: "beta4.1", title: "0.4.1b" },
@@ -666,7 +668,7 @@ var FolioSidebar = {
     const favicon = tab.getAttribute("image") || this.tabIcon(tab);
     if (favicon) { if (icon.getAttribute("src") !== favicon) icon.setAttribute("src", favicon); }
     // A page without a favicon gets Firefox's generic globe (an empty gap looked like a missing row icon).
-    else if (tab.linkedBrowser?.currentURI?.schemeIs?.("http") || tab.linkedBrowser?.currentURI?.schemeIs?.("https")) {
+    else if (/^(https?|file|data)$/.test(tab.linkedBrowser?.currentURI?.scheme)) {
       icon.setAttribute("src", "chrome://global/skin/icons/defaultFavicon.svg");
     } else icon.removeAttribute("src");
     icon.toggleAttribute("default-favicon", !favicon && icon.hasAttribute("src"));
@@ -788,6 +790,7 @@ var FolioSidebar = {
   // Hidden tabs (other spaces) can't be selected, so the selected tab is always one of this space's.
   applySpaces() {
     if (typeof gBrowser == "undefined" || !gBrowser.tabContainer) return;
+    if (document.documentElement.hasAttribute("folio-little")) return; // Little Folio's cards belong to no space
     // Opening a tab fires events that come back here before the selection has moved: never re-enter.
     if (this._applying || this._switching) return;
     this._applying = true;
@@ -816,7 +819,9 @@ var FolioSidebar = {
     if (window.FolioTheme?._holdAccent) return;
     const s = this.spaces().find(x => x.id === this.currentSpaceId());
     // A space with no color of its own (the default, new ones) follows the palette; with no palette at all: a neutral silver.
-    const color = s?.color || "#d4d4d8";
+    let color = s?.color || "#d4d4d8";
+    // Light look: deep enough to read on white, like a wallpaper's accent (the silver was invisible, 2026-12-22)
+    if (document.documentElement.hasAttribute("folio-light") && /^#[0-9a-f]{6}$/i.test(color) && window.FolioTheme) color = FolioTheme.lightVersion({ accent: color, sidebarBg: "#f4f3f8" }).accent;
     document.documentElement.style.setProperty("--folio-accent", color);
     document.getElementById("folio-sidebar")?.style.setProperty("--folio-tint", color + "26");
   },
@@ -931,6 +936,7 @@ var FolioSidebar = {
   },
 
   switchSpace(id) {
+    if (document.documentElement.hasAttribute("folio-little")) return;
     if (id === this.currentSpaceId() || this._switching) return;
     this._prevSpace = this.currentSpaceId();
     window.FolioTabs?.spaceLeft(this._prevSpace);
@@ -2483,6 +2489,7 @@ var FolioSidebar = {
     watchPref("folio.essentials", () => FolioSidebar.renderTabs());
     // The settings page changes these: apply them at once.
     watchPref("folio.sidebar.hidden", () => FolioSidebar.apply());
+    watchPref("folio.tabs.style", () => FolioSidebar.apply());
     // Wallpaper theme: apply at startup and whenever the wallpaper changes.
     watchPref(FolioTheme.PREF, () => { FolioTheme.apply(); FolioSidebar.syncCurrentSpaceFromPrefs(); });
     watchPref(FolioTheme.OVERRIDES, () => FolioTheme.apply());
@@ -4149,7 +4156,7 @@ window.FolioArchive = {
   async save(list) { await IOUtils.writeUTF8(this.FILE, JSON.stringify(list.slice(0, this.MAX)), { tmpPath: this.FILE + ".tmp" }); },
   async sweep() {
     const hours = Services.prefs.getIntPref("folio.archive.hours", 0);
-    if (!hours || PrivateBrowsingUtils.isWindowPrivate(window)) return 0;
+    if (!hours || PrivateBrowsingUtils.isWindowPrivate(window) || document.documentElement.hasAttribute("folio-little")) return 0;
     const S = FolioSidebar, cutoff = Date.now() - hours * 3600000, out = [];
     for (const t of [...gBrowser.tabs]) {
       if (t.pinned || t.selected || t.closing || t.folioPlaceholder || S.tabFolder?.(t)) continue;

@@ -1,6 +1,6 @@
 --- a/browser/actors/ClickHandlerChild.sys.mjs
 +++ b/browser/actors/ClickHandlerChild.sys.mjs
-@@ -181,6 +181,21 @@
+@@ -181,6 +181,27 @@
        // nested link elements.
        event.preventMultipleActions();
  
@@ -17,6 +17,12 @@
 +        json.folioGlance = true;
 +        json.screenX = event.screenX; // the card grows out of the click point
 +        json.screenY = event.screenY;
++      }
++
++      // Little Folio: Ctrl+Alt+click opens the link in the small window (folio-little.js)
++      if (event.button == 0 && event.altKey && (event.ctrlKey || event.metaKey) && !event.shiftKey) {
++        event.preventDefault();
++        json.folioLittle = true;
 +      }
 +
        this.sendAsyncMessage("Content:Click", json);

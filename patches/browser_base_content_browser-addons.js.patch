@@ -1,0 +1,12 @@
+--- a/browser/base/content/browser-addons.js
++++ b/browser/base/content/browser-addons.js
+@@ -3281,6 +3281,9 @@
+       img.classList.toggle(this.EMPTY_STATE_ILLUSTRATION_CLASS, !onboarding);
+     }
+ 
++    // Folio: with none installed the panel only says so. No picture, no recommendations.
++    emptyStateBox.querySelector("description").hidden = onboarding;
++    emptyStateBox.querySelector("img").hidden = onboarding;
+     emptyStateBox.hidden = hidden;
+ 
+     return emptyStateBox;

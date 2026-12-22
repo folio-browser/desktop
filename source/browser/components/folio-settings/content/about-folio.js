@@ -30,6 +30,7 @@ const ICONS = {
   ai: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   sounds: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
   mods: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  community: '<path d="M4 5h16v11H11l-4.5 4V16H4z"/><path d="M8.5 10.5h7"/>',
   sync: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   privacy: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
@@ -219,6 +220,27 @@ function aboutCard() {
   return card;
 }
 
+// Community (0.5.2b): the phone app, the Discord and Ko-fi, one card each.
+function communityCard(icon, title, text, label, url, qr) {
+  const card = el("div", "body comm"), words = el("div", "comm-words"), mark = el("span", "comm-icon");
+  mark.style.maskImage = `url("chrome://browser/content/folio-settings/icons/${icon}.svg")`;
+  const b = el("button", "comm-btn", label);
+  b.type = "button";
+  b.addEventListener("click", () => browserWin()?.openTrustedLinkIn(url, "tab"));
+  words.append(mark, el("h2", null, title), el("p", null, text), b);
+  card.append(words);
+  if (qr) {
+    const { QR } = ChromeUtils.importESModule("moz-src:///toolkit/components/qrcode/encoder.mjs");
+    const img = el("img", "folio-sync-qr"); img.src = QR.encodeToDataURI(url, "M").src; img.alt = "Code to open " + url.replace("https://", "") + " on your phone";
+    card.append(img);
+  }
+  const sec = el("section", "card block");
+  sec.append(card);
+  return sec;
+}
+// Someone who signed in to a Mozilla account before Folio Sync existed (nobody else sees that card).
+function mozillaSignedIn() { return !!prefs.getStringPref("services.sync.username", ""); }
+
 // Space routing list (folio-routing.js rules) + the space for links opened from other apps.
 function routesCard() {
   const F = folio();
@@ -232,8 +254,8 @@ function routesCard() {
   const sel = document.createElement("select");
   sel.className = "text-field";
   sel.setAttribute("aria-label", "Links from other apps open in");
-  const cur = prefs.getStringPref("folio.routes.external", "");
-  for (const [v, n] of [["", "The space I'm in"], ...spaces.map(s => [s.id, s.name])]) {
+  const cur = prefs.getStringPref("folio.routes.external", "little");
+  for (const [v, n] of [["little", "Little Folio"], ["", "The space I'm in"], ...spaces.map(s => [s.id, s.name])]) {
     const o = document.createElement("option"); o.value = v; o.textContent = n; if (v === cur) o.selected = true; sel.append(o);
   }
   sel.addEventListener("change", () => prefs.setStringPref("folio.routes.external", sel.value));
@@ -537,6 +559,26 @@ function schemeCard() {
   return card;
 }
 
+// Tab style: Quiet (no boxes) or Boxes. The sidebar follows folio.tabs.style live.
+function tabStyleCard() {
+  const card = el("div", "body seg");
+  const draw = () => {
+    card.replaceChildren();
+    const cur = prefs.getStringPref("folio.tabs.style", "quiet") === "boxes" ? "boxes" : "quiet";
+    for (const [v, name] of [["quiet", "Quiet"], ["boxes", "Boxes"]]) {
+      const b = el("button", "row");
+      b.type = "button";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(cur === v));
+      b.append(el("span", "check radio"), el("span", "row-label", name));
+      b.addEventListener("click", () => { prefs.setStringPref("folio.tabs.style", v); draw(); });
+      card.append(b);
+    }
+  };
+  draw();
+  return card;
+}
+
 // Quick settings: big tiles for the most-changed things. Each tile shows its current value; a click opens a dropdown of
 // its choices (2026-11-27, Sammy: "as a dropdown menu to select from", accented like the sidebar menus).
 function quickCard() {
@@ -781,6 +823,7 @@ const PANES = [
         get: () => prefs.getStringPref("folio.seethrough.material", "acrylic") === "acrylic",
         set: (on) => prefs.setStringPref("folio.seethrough.material", on ? "acrylic" : "mica") }] : []),
     ] },
+    { head: "Tab style", text: "How tabs look in the sidebar.", custom: tabStyleCard, search: "tab style quiet boxes tabs look" },
     { head: "Sidebar", text: "Your tabs, spaces and Essentials.", rows: [
       { kind: "switch", label: "Show sidebar", search: "sidebar show hide",
         get: () => !prefs.getBoolPref("folio.sidebar.hidden", false),
@@ -820,6 +863,14 @@ const PANES = [
     ] },
   ] },
   { id: "mods", name: "Mods", icon: "mods", blocks: [{ head: "Mods", bare: true, custom: modsCard, search: "mods themes css community styles" }] },
+  { id: "community", name: "Community", icon: "community", blocks: [
+    { head: "Folio on your phone", bare: true, search: "phone android mobile app apk community", custom: () => communityCard("android", "Folio on your phone",
+      "Your spaces, bookmarks and open tabs, on Android too. Scan the code with your phone's camera.", "Open the page", "https://folio-browser.github.io/#phone", true) },
+    { head: "Folio on Discord", bare: true, search: "discord community feedback bugs chat server", custom: () => communityCard("discord", "Folio on Discord",
+      "Ask for features, report bugs and talk to the person who makes Folio.", "Join the Discord", "https://discord.gg/NCdM68y3Xa") },
+    { head: "Support Folio", bare: true, search: "support donate ko-fi kofi chip in", custom: () => communityCard("kofi", "Support Folio",
+      "Folio is made by one person, with no ads, tracking or investors. If it made your browser feel like home, you can help keep it going.", "Support Folio on Ko-fi", "https://ko-fi.com/sammynashed") },
+  ] },
   { id: "perf", name: "Performance", icon: "perf", blocks: [
     { head: "RAM limiter", bare: true, custom: () => gxLimiter("ram"), search: "performance memory ram limit limiter guard hibernate usage" },
     { head: "CPU limiter", bare: true, custom: () => gxLimiter("cpu"), search: "performance cpu limit limiter cap processor priority yield usage" },
@@ -843,11 +894,12 @@ const PANES = [
     { head: "Typing sounds", text: "The sound of a real keyboard as you type.", custom: typingCard, search: "typing sounds keyboard click mechanical thock volume" },
   ] },
   { id: "ai", name: "AI", icon: "ai", blocks: [
+    { head: "Agents", text: "Give your channel or page a helper. It works in its own tabs while you browse, and asks before it posts.", custom: () => agentsCard(), search: "agents ai claude youtube instagram schedule post comments creator channel" },
     { head: "AI assistants", custom: aiCard, search: "ai assistant claude mcp agent automation control remote marionette webdriver chrome extension" },
   ] },
-  { id: "sync", name: "Account and sync", icon: "sync", blocks: [
+  { id: "sync", name: "Sync and import", icon: "sync", blocks: [
     { head: "Folio Sync", text: "Your spaces, essentials, bookmarks, history and open tabs on all your devices. No account: devices pair with a code, and everything is encrypted before it leaves.", custom: folioSyncCard, search: "folio sync phone android devices pair qr code bookmarks spaces tabs history" },
-    { head: "Mozilla account and sync", text: "Sign in to sync bookmarks, passwords and tabs between your devices.", rows: firefoxRows(["Account and sync", "sync"]), search: "account sync firefox" },
+    { head: "Mozilla account and sync", when: mozillaSignedIn, text: "Sign in to sync bookmarks, passwords and tabs between your devices.", rows: firefoxRows(["Account and sync", "sync"]), search: "account sync firefox" },
     { head: "Import from Arc", text: "Your Arc spaces, folders, pinned tabs and Favorites.", custom: arcCard, search: "arc import migrate spaces pinned tabs favorites the browser company" },
   ] },
   { id: "search", name: "Search", icon: "search", blocks: [
@@ -874,7 +926,7 @@ const PANES = [
     ] },
     { head: "Folio updates", text: "New versions of Folio, with Firefox's security fixes.", search: "folio updates update new version check automatic upgrade", rows: [
       prefSwitch("Check for Folio updates", "folio.updates.check", true, "folio updates check automatic new version"),
-      { kind: "note", text: "Once a day Folio reads one small file on folio-browser.github.io that names the newest version. Nothing about you is sent except your IP address. Updates are signed: Folio installs only files signed with Folio's own key." },
+      { kind: "note", text: "Every hour Folio reads one small file on folio-browser.github.io that names the newest version. Nothing about you is sent except your IP address. Updates are signed: Folio installs only files signed with Folio's own key." },
     ] },
     { head: "Web protections", text: "Safer by default. Switch one off only if a site you trust breaks.", search: "https only referrer query tracking global privacy control", rows: [
       prefSwitch("HTTPS-only mode", "dom.security.https_only_mode", true, "https only secure connection"),
@@ -933,8 +985,8 @@ const PANES = [
   { id: "about", name: "About Folio", icon: "about", blocks: [
     { head: "About Folio", text: "Version and licenses.", custom: aboutCard, search: "about version firefox support donate ko-fi" },
   ] },
-  { id: "ext", name: "Extensions and themes", icon: "ext", blocks: [
-    { head: "Extensions and themes", text: "Add-ons and themes from addons.mozilla.org.", rows: [externalRow("Extensions and themes", "addons")], search: "extensions themes addons" },
+  { id: "ext", name: "Extensions", icon: "ext", blocks: [
+    { head: "Extensions", text: "Extensions from addons.mozilla.org.", rows: [externalRow("Extensions", "addons")], search: "extensions addons" },
   ] },
 ];
 
@@ -995,6 +1047,7 @@ for (const pr of ["folio.seethrough", "folio.theme.wallpaper.path"]) prefs.addOb
 function seeThroughOn() { return prefs.getBoolPref("folio.seethrough", false); }
 function wallpaperOn() { return !!prefs.getStringPref("folio.theme.wallpaper.path", "") && !seeThroughOn(); }
 function renderBlock(block, query) {
+  if (block.when && !block.when()) return null;
   const rows = block.rows ? block.rows.filter(r => !query || (r.search || r.label || r.text || "").toLowerCase().includes(query) || block.head.toLowerCase().includes(query)) : null;
   if (query && !block.head.toLowerCase().includes(query) && !(block.search || "").includes(query) && !(rows && rows.length)) {
     if (!block.special && !block.custom) return null;

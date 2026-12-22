@@ -22,6 +22,15 @@
  pref("browser.startup.homepage.abouthome_cache.loglevel", "Warn");
  
  // Whether we should skip the homepage when opening the first-run page
+@@ -1895,7 +1897,7 @@
+ pref("services.sync.prefs.sync.dom.security.https_only_mode_ever_enabled_pbm", true);
+ pref("services.sync.prefs.sync.dom.security.https_only_mode_pbm", true);
+ pref("services.sync.prefs.sync.extensions.update.enabled", true);
+-pref("services.sync.prefs.sync.extensions.activeThemeID", true);
++pref("services.sync.prefs.sync.extensions.activeThemeID", false); // Folio has no Firefox themes
+ pref("services.sync.prefs.sync.general.autoScroll", true);
+ // general.autoScroll has a different default on Linux vs elsewhere.
+ pref("services.sync.prefs.sync-seen.general.autoScroll", false);
 @@ -3760,7 +3762,9 @@
  #endif
  
@@ -33,7 +42,7 @@
  
  // If the user has seen the Firefox View feature tour this value reflects
  // the id of the last screen they saw and whether they completed the tour
-@@ -3994,3 +3998,328 @@
+@@ -3994,3 +3998,332 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -306,6 +315,10 @@
 +// Middle-click autoscroll (hold the wheel on a page and move to scroll). Firefox turns it off on Linux only.
 +// Middle-click paste into text fields and middle-click on links (new tab) still work.
 +pref("general.autoScroll", true);
++// Tab style: "quiet" (no boxes, a line by the open tab; the default since 0.5.2b) or "boxes". Settings > Look and Feel.
++pref("folio.tabs.style", "quiet");
++// Which new tab cards were shown (phone, Discord, Ko-fi): JSON, written by folio-newtab-custom.js.
++pref("folio.newtab.cards", "{}");
 +pref("folio.sidebar.icons", false);  // icons-only sidebar (drag its edge narrow, or Settings > Look and Feel > Sidebar)
 +
 +// ---- Folio: memory (2026-11-24, measured: 8 tabs on 4 sites, night/memload.sh) ----
@@ -339,7 +352,7 @@
 +pref("folio.newtab.clock", "auto");
 +pref("folio.sidebar.wheelTabs", false);
 +pref("folio.split.layout", "columns");
-+pref("folio.routes.external", "");
++pref("folio.routes.external", "little");
 +pref("folio.bangs.custom", "[]");
 +// Shift + scroll switches spaces (folio-zen.js), so it no longer scrolls pages sideways.
 +pref("mousewheel.with_shift.action", 0);

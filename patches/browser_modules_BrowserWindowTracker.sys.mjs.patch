@@ -1,0 +1,10 @@
+--- a/browser/modules/BrowserWindowTracker.sys.mjs
++++ b/browser/modules/BrowserWindowTracker.sys.mjs
+@@ -211,6 +211,7 @@
+       if (
+         !win.closed &&
+         !win.document.documentElement.hasAttribute("mini-window") &&
++        !win.document.documentElement.hasAttribute("folio-little") &&
+         (options.allowPopups || win.toolbar.visible) &&
+         (options.allowTaskbarTabs ||
+           !win.document.documentElement.hasAttribute("taskbartab")) &&

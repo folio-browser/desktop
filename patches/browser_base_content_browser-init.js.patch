@@ -1,0 +1,17 @@
+--- a/browser/base/content/browser-init.js
++++ b/browser/base/content/browser-init.js
+@@ -190,6 +190,14 @@
+         );
+         window.document.documentElement.id = "taskbartab-" + taskbarTabId;
+       }
++      if (extraOptions.hasKey("folio-little")) {
++        // Little Folio: its size is its own, never the big window's remembered one
++        document.documentElement.setAttribute("folio-little", "true");
++        document.documentElement.removeAttribute("persist");
++        document.documentElement.setAttribute("sizemode", "normal");
++        document.documentElement.setAttribute("width", 980);
++        document.documentElement.setAttribute("height", 740);
++      }
+       if (extraOptions.hasKey("ai-window")) {
+         document.documentElement.setAttribute("ai-window", true);
+       }

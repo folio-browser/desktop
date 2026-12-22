@@ -1,0 +1,14 @@
+--- a/toolkit/mozapps/extensions/internal/XPIDatabase.sys.mjs
++++ b/toolkit/mozapps/extensions/internal/XPIDatabase.sys.mjs
+@@ -2671,6 +2671,11 @@
+    *        True if the add-on should not be appDisabled
+    */
+   isUsableAddon(aAddon) {
++    // Folio has no Firefox themes (Sammy 2026-12-22): it has its own looks, and themes broke the sidebar and window buttons.
++    if (aAddon.type === "theme" && aAddon.id !== DEFAULT_THEME_ID) {
++      return false;
++    }
++
+     if (this.mustSign(aAddon.type) && !aAddon.isCorrectlySigned) {
+       logger.warn(`Add-on ${aAddon.id} is not correctly signed.`);
+       if (Services.prefs.getBoolPref(PREF_XPI_SIGNATURES_DEV_ROOT, false)) {

@@ -60,6 +60,14 @@ const { setInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer
 let started = false;
 let updating = null;
 
+// Folio's own rules, for ads the public lists leave alone. Keep the same as assets/thirdparties/folio/folio-extra.txt on Android.
+// YouTube's product cards over the video ("View" + a shop's name): the creator tags them and earns a commission (Sammy 2026-12-22).
+const FOLIO_RULES = [
+  "youtube.com##.ytp-featured-product",
+  "youtube.com##.ytp-shopping-product-menu",
+  "youtube.com##.ytp-ce-merchandise",
+];
+
 export const FolioBlocker = {
   get enabled() {
     return Services.prefs.getBoolPref(ENABLED_PREF, false);
@@ -190,7 +198,7 @@ export const FolioBlocker = {
     try {
       const merged = await this.mergeResources();
       const marker = PathUtils.join(lazy.dir, "resources-marker.txt");
-      await IOUtils.writeUTF8(marker, "! folio-resources-file: " + merged + "\n");
+      await IOUtils.writeUTF8(marker, "! folio-resources-file: " + merged + "\n" + FOLIO_RULES.join("\n") + "\n");
       urls.push(PathUtils.toFileURI(marker));
     } catch (e) {
       console.warn("FolioBlocker: scriptlet resources unavailable", e);

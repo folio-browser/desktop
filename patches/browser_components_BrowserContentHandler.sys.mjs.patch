@@ -55,3 +55,16 @@
              // Turn on 'later run' pages for new profiles.
              lazy.LaterRun.enable(lazy.LaterRun.ENABLE_REASON_NEW_PROFILE);
              break;
+@@ -1343,6 +1372,12 @@
+   });
+ 
+   if (navWin) {
++    // Little Folio: links from other apps open in one small window (Settings > Tab Management > Space routing)
++    const { FolioLittle } = ChromeUtils.importESModule("resource:///modules/FolioLittle.sys.mjs");
++    if (!allowPrivate && navWin.FolioSidebar && FolioLittle.wants(uri)) {
++      FolioLittle.open(uri.spec, { opener: navWin, principal: triggeringPrincipal });
++      return;
++    }
+     openInWindow(navWin);
+     return;
+   }

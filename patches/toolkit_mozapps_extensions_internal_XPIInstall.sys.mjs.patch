@@ -1,6 +1,18 @@
 --- a/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
 +++ b/toolkit/mozapps/extensions/internal/XPIInstall.sys.mjs
-@@ -4399,6 +4399,10 @@
+@@ -1630,8 +1630,9 @@
+       }
+ 
+       if (
+-        AppConstants.platform == "android" &&
+-        this.addon.type !== "extension"
++        (AppConstants.platform == "android" &&
++          this.addon.type !== "extension") ||
++        this.addon.type === "theme" // Folio: no Firefox themes
+       ) {
+         return Promise.reject([
+           AddonManager.ERROR_UNSUPPORTED_ADDON_TYPE,
+@@ -4399,6 +4400,10 @@
        return null;
      }
  
@@ -11,16 +23,3 @@
      // Install the add-on
      addon.sourceBundle = location.installer.installAddon({
        id,
-@@ -4950,6 +4954,12 @@
-         addon.userDisabled = false;
-       }
-     }
-+    // Folio: WhatsApp Audio Stickers is built in but starts switched OFF (Sammy, 2026-11-27). A later version update keeps
-+    // whatever the user chose: only a first install sets it.
-+    if (addon.id === "whatsapp-audio-stickers@karabala10" &&
-+        !(await XPIExports.XPIDatabase.getAddonInLocation(addon.id, XPIExports.XPIInternal.BuiltInLocation.name))) {
-+      addon.userDisabled = true;
-+    }
-     await this._activateAddon(addon);
-     return addon.wrapper;
-   },

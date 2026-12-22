@@ -110,9 +110,9 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > win.innerHeight * 2) continue;
       n++;
-      if (FolioSeeThroughChild.#lum(win.getComputedStyle(el).color) > 0.45) light++; else dark++;
+      if (FolioSeeThroughChild.#lum(win.getComputedStyle(el)?.color) > 0.45) light++; else dark++;
     }
-    if (n < 3) return FolioSeeThroughChild.#lum(win.getComputedStyle(doc.body).color) > 0.45; // too little text: the body's color decides
+    if (n < 3) return FolioSeeThroughChild.#lum(win.getComputedStyle(doc.body)?.color) > 0.45; // too little text: the body's color decides
     return light >= dark;
   }
 

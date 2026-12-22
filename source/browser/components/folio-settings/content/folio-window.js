@@ -156,24 +156,24 @@ const FolioSiteAddons = {
 window.FolioSiteAddons = FolioSiteAddons;
 FolioSiteAddons.init();
 
-// Add-on defaults (Sammy, 2026-11-28): WhatsApp Audio Stickers OFF (Proton VPN no longer ships, 2026-12-02). Applied ONCE per profile (folio.addons.defaults),
-// because the built-in install path started the stickers enabled; afterwards whatever the user chooses is left alone.
-const FolioAddonDefaults = {
-  VERSION: 1,
+// Folio has no Firefox themes (Sammy 2026-12-22). XPIDatabase refuses them, but it only looks again when the ENGINE's version changes,
+// and most Folio updates keep it: so a theme from before is taken out here. The window never showed it anyway (LightweightThemeConsumer).
+// Folio ships no extensions either, so the WhatsApp Stickers one it used to bring goes too. What a person installed is never touched.
+const FolioNoThemes = {
+  DEFAULT: "default-theme@mozilla.org",
   async run() {
-    const P = "folio.addons.defaults";
-    if (Services.prefs.getIntPref(P, 0) >= this.VERSION) return;
     if (Services.wm.getMostRecentWindow("navigator:browser") !== window) return;
     try {
       const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-      const stickers = await AddonManager.getAddonByID("whatsapp-audio-stickers@karabala10");
-      if (!stickers) return; // not installed yet: try again next start
-      if (stickers && !stickers.userDisabled) await stickers.disable();
-      Services.prefs.setIntPref(P, this.VERSION);
-    } catch (e) { console.warn("Folio add-on defaults:", e); }
+      const themes = await AddonManager.getAddonsByTypes(["theme"]), own = themes.find(t => t.id === this.DEFAULT);
+      if (own && !own.isActive) await own.enable();
+      for (const t of themes) if (t !== own) await t.uninstall();
+      const old = await AddonManager.getAddonByID("whatsapp-audio-stickers@karabala10");
+      if (old?.isBuiltin) await old.uninstall();
+    } catch (e) { console.warn("Folio: old themes", e); }
   },
 };
-setTimeout(() => FolioAddonDefaults.run(), 9000); // after the built-in add-ons have installed
+setTimeout(() => FolioNoThemes.run(), 2500);
 
 // ---- Zoom popup (2026-11-24, Sammy: zoom % gone from the address bar, "or at least a popup"; the bar should be minimal) ----
 // The address bar's zoom badge is hidden for good (browser-shared.css). When the USER zooms (Ctrl +/-, Ctrl+wheel, Ctrl 0,

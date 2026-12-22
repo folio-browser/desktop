@@ -1,6 +1,6 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1778,3 +1778,2605 @@
+@@ -1778,3 +1778,2649 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -2290,7 +2290,7 @@
 +.folio-winbar-button {
 +  -moz-window-dragging: no-drag !important; appearance: none !important; width: 30px; height: 26px; min-width: 0; margin: 0 !important;
 +  padding: 0 !important; border: none; border-radius: 8px; background: transparent; justify-content: center; align-items: center;
-+  color: var(--toolbar-color, currentColor); opacity: 0.8;
++  color: var(--folio-text) !important; opacity: 0.8;
 +}
 +.folio-winbar-button > .toolbarbutton-icon {
 +  width: 12px !important; height: 12px !important; padding: 0 !important; margin: 0 !important;
@@ -2606,3 +2606,47 @@
 +.folio-places[side="bottom"] > .folio-place-zone { inset: 50% 0 0 0; }
 +#folio-split-layer > .folio-grip-chip { position: fixed; left: 0; top: 0; max-width: 240px; will-change: transform; }
 +.folio-tile-lit { background: color-mix(in srgb, var(--folio-accent, #7aa2f7) 46%, var(--folio-panel-bg, #24222a)); box-shadow: inset 0 0 0 3px var(--folio-accent, #7aa2f7); }
++
++/* ---- Quiet tabs (0.5.2b, the default): no boxes, a line by the open tab. Settings > Look and Feel > Tab style. ----
++   No !important here, so mods that restyle tabs still win. The drop lines and split pairs keep their own shadow. */
++:root[folio-tabs-quiet]:not([folio-sidebar-icons]) #folio-sidebar .folio-side-tab { border-radius: 0; background: none; }
++:root[folio-tabs-quiet]:not([folio-sidebar-icons]) #folio-sidebar .folio-side-tab:hover .folio-side-tab-title,
++:root[folio-tabs-quiet]:not([folio-sidebar-icons]) #folio-sidebar .folio-side-tab[selected] .folio-side-tab-title {
++  color: color-mix(in srgb, var(--folio-accent) 72%, var(--folio-text, currentColor)); }
++:root[folio-tabs-quiet]:not([folio-sidebar-icons]) #folio-sidebar .folio-side-tab[selected] .folio-side-tab-title { font-weight: 600; }
++:root[folio-tabs-quiet]:not([folio-sidebar-icons]) #folio-sidebar .folio-side-tab[selected]:not(.folio-drop-before, .folio-drop-after, [split-first], [split-second]) {
++  box-shadow: inset 3px 0 var(--folio-accent); }
++
++/* Mozilla's own sign-in (0.5.2b): Folio Sync replaced it, so it only shows for people already signed in to Mozilla. */
++:root:is(:not([fxastatus]), [fxastatus="not_configured"]) :is(#appMenu-fxa-status2, #appMenu-fxa-separator, .sync-ui-item) { display: none !important; }
++
++/* ---- Little Folio (0.5.2b): the small window for links from other apps. folio-little.js draws the bar. ---- */
++:root[folio-little] :is(#navigator-toolbox, #folio-sidebar, #folio-winbar) { display: none !important; }
++:root[folio-little] #tabbrowser-tabbox { margin: 0 8px 8px !important; border-radius: 10px !important; overflow: clip !important; }
++:root[folio-little] :is(#tabbrowser-tabpanels, .browserContainer, .browserStack, browser) { border-radius: 10px !important; }
++#folio-little-bar { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 10px; flex: none; -moz-window-dragging: drag; color: var(--folio-text, #f2eff8); background: var(--folio-sidebar-bg, #18171c); font: 14px system-ui, sans-serif; }
++:root[folio-little] body { background: var(--folio-sidebar-bg, #18171c); }
++#folio-little-bar button { all: unset; box-sizing: border-box; cursor: pointer; -moz-window-dragging: no-drag; }
++#folio-little-bar button:focus-visible { outline: 2px solid var(--folio-accent); outline-offset: 1px; }
++.fl-cards { display: flex; flex: 1; min-width: 0; gap: 4px; align-items: center; }
++#folio-little-bar .fl-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 9px; border-radius: 9px; opacity: .6; transition: opacity .15s, background-color .15s; }
++#folio-little-bar .fl-card:hover { opacity: 1; background: color-mix(in srgb, currentColor 8%, transparent); }
++#folio-little-bar .fl-card[aria-selected="true"] { opacity: 1; flex: 0 1 auto; }
++.fl-card img { -moz-context-properties: fill; fill: currentColor; width: 18px; height: 18px; flex: none; border-radius: 4px; }
++.fl-say { display: none; min-width: 0; line-height: 1.25; } .fl-card[aria-selected="true"] .fl-say { display: grid; }
++.fl-say :is(b, i) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .fl-say b { font-weight: 600; font-size: 13.5px; } .fl-say i { font-style: normal; font-size: 12px; opacity: .62; }
++.fl-acts, .fl-keepbox { display: flex; align-items: center; flex: none; } .fl-acts { gap: 6px; }
++#folio-little-bar :is(.fl-later, .fl-keep) { height: 34px; padding: 0 14px; border-radius: 9px; font-weight: 600; font-size: 13.5px; white-space: nowrap; display: flex; align-items: center; max-width: 260px; }
++#folio-little-bar .fl-later:hover, #folio-little-bar .fl-x:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
++#folio-little-bar :is(.fl-keep, .fl-pick) { background: var(--folio-accent); color: #101014; }
++:root[folio-light] #folio-little-bar :is(.fl-keep, .fl-pick) { color: #fff; }
++#folio-little-bar :is(.fl-keep, .fl-pick):hover { background: color-mix(in srgb, var(--folio-accent) 86%, white); }
++#folio-little-bar .fl-keep:has(+ .fl-pick:not([hidden])) { border-start-end-radius: 0; border-end-end-radius: 0; }
++#folio-little-bar .fl-pick { width: 28px; height: 34px; margin-inline-start: 1px; border-radius: 0 9px 9px 0; background-image: url("chrome://global/skin/icons/arrow-down-12.svg"); background-repeat: no-repeat; background-position: center; -moz-context-properties: fill; fill: currentColor; }
++#folio-little-bar .fl-pick[hidden] { display: none; }
++#folio-little-bar .fl-x { width: 34px; height: 34px; border-radius: 9px; background: url("chrome://global/skin/icons/close.svg") center / 16px no-repeat; -moz-context-properties: fill; fill: currentColor; }
++
++/* Window buttons always take Folio's own ink (suzumio, 2026-12-21: they vanished in the light look, white on white) */
++:root .titlebar-buttonbox-container { color: var(--folio-text, currentColor) !important; }
++
++:is(.folio-side-tab-icon:not([default-favicon]), .folio-view-row-icon) { -moz-context-properties: fill; fill: currentColor; }
