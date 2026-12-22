@@ -8,7 +8,7 @@
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  ContentBlockingAllowList: "resource://gre/modules/ContentBlockingAllowList.sys.mjs",
+  ContentBlockingAllowList: "moz-src:///toolkit/components/antitracking/ContentBlockingAllowList.sys.mjs",
 });
 ChromeUtils.defineLazyGetter(lazy, "svc", () =>
   Cc["@mozilla.org/content-classifier-service;1"].getService(Ci.nsIContentClassifierService));

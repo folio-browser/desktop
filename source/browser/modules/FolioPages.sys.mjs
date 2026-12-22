@@ -9,6 +9,9 @@
  * Prefs: folio.pages.enabled (default true), folio.pages.disabledHosts (JSON array of host names). */
 const { setTimeout, clearTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
 
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, { NetUtil: "resource://gre/modules/NetUtil.sys.mjs" });
+
 const RES = "resource://folio-pages/";
 const SKIN = "resource://folio-skins/";
 const PREF_WALL = "folio.theme.wallpaper.path";
@@ -244,9 +247,9 @@ export const FolioPages = {
   // This is reachable from a web content process, so it is deliberately narrow (a compromised page must not be able to use the
   // browser to read your local network): public http(s) hosts only, stylesheet / image answers only, 3 MB at most.
   _publicHost(host) {
-    host = host.toLowerCase().replace(/^\[|\]$/g, "");
+    host = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
     if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan") || !host.includes(".") && !host.includes(":")) return false;
-    if (host.includes(":")) return !(host === "::1" || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("::ffff"));
+    if (host.includes(":")) return !(/^::/.test(host) || host.startsWith("64:ff9b:") || /^f[ef]/.test(host) || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("::ffff"));
     const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
     if (m) {
       const [a, b] = [+m[1], +m[2]];
@@ -254,19 +257,61 @@ export const FolioPages = {
     }
     return true;
   },
+  // A public name can point at a private address (attack test 2026-12-22): look up where it goes before asking it anything.
+  // Behind a proxy the proxy does the lookup, so nothing is asked here.
+  async _publicAddress(uri) {
+    const pps = Cc["@mozilla.org/network/protocol-proxy-service;1"].getService(Ci.nsIProtocolProxyService);
+    const proxy = await new Promise(r => pps.asyncResolve(uri, 0, { onProxyAvailable: (_q, _u, info) => r(info) }));
+    if (proxy && proxy.type !== "direct") return true;
+    return new Promise(r => {
+      try {
+        Services.dns.asyncResolve(uri.host, Ci.nsIDNSService.RESOLVE_TYPE_DEFAULT, 0, null, { onLookupComplete: (_q, rec, status) => {
+          if (!Components.isSuccessCode(status) || !rec) return r(false);
+          try {
+            rec.QueryInterface(Ci.nsIDNSAddrRecord);
+            let n = 0;
+            while (rec.hasMore()) { n++; if (!this._publicHost(rec.getNextAddrAsString())) return r(false); }
+            return r(n > 0);
+          } catch (e) { return r(false); }
+        } }, Services.tm.currentThread, {});
+      } catch (e) { r(false); }
+    });
+  },
+  /** GET without cookies; every address on the way, redirects included, must be public. */
+  async _allowed(uri) { return (uri.schemeIs("http") || uri.schemeIs("https")) && this._publicHost(uri.host) && await this._publicAddress(uri); },
+  async _get(url) {
+    const uri = Services.io.newURI(url);
+    if (!(await this._allowed(uri))) throw new Error("blocked");
+    const ch = lazy.NetUtil.newChannel({ uri, loadUsingSystemPrincipal: true, contentPolicyType: Ci.nsIContentPolicy.TYPE_FETCH }).QueryInterface(Ci.nsIHttpChannel);
+    ch.loadFlags |= Ci.nsIRequest.LOAD_ANONYMOUS;
+    const sink = {
+      QueryInterface: ChromeUtils.generateQI(["nsIInterfaceRequestor", "nsIChannelEventSink"]),
+      getInterface(iid) { return this.QueryInterface(iid); },
+      asyncOnChannelRedirect: (_old, next, _flags, cb) => {
+        this._allowed(next.URI).then(ok => cb.onRedirectVerifyCallback(ok ? Cr.NS_OK : Cr.NS_ERROR_ABORT), () => cb.onRedirectVerifyCallback(Cr.NS_ERROR_ABORT));
+      },
+    };
+    ch.notificationCallbacks = sink;
+    return new Promise((resolve, reject) => {
+      lazy.NetUtil.asyncFetch(ch, (stream, status, req) => {
+        if (!Components.isSuccessCode(status)) return reject(new Error("network"));
+        try {
+          const h = req.QueryInterface(Ci.nsIHttpChannel), n = stream.available();
+          let type = ""; try { type = h.getResponseHeader("content-type"); } catch (e) {}
+          resolve({ code: h.responseStatus, type, bytes: n ? lazy.NetUtil.readInputStream(stream, n) : new ArrayBuffer(0) });
+        } catch (e) { reject(e); }
+      });
+    });
+  },
   async fetchBytes(url) {
     try {
-      const u = new URL(url);
-      if ((u.protocol !== "http:" && u.protocol !== "https:") || !this._publicHost(u.hostname)) return { ok: false, error: "blocked" };
-      const r = await fetch(url, { credentials: "omit", redirect: "follow" });
-      const type = r.headers.get("content-type") || "";
+      const r = await this._get(url), type = r.type;
       if (!/^(text\/css|image\/)/i.test(type)) return { ok: false, error: "type" };
-      if (r.url && !this._publicHost(new URL(r.url).hostname)) return { ok: false, error: "blocked" };
-      const buf = new Uint8Array(await r.arrayBuffer());
+      const buf = new Uint8Array(r.bytes);
       if (buf.length > 3 * 1024 * 1024) return { ok: false, error: "size" };
       let bin = "";
       for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      return { ok: r.ok, status: r.status, type, b64: btoa(bin) };
+      return { ok: r.code >= 200 && r.code < 300, status: r.code, type, b64: btoa(bin) };
     } catch (e) { return { ok: false, error: String(e) }; }
   },
 };

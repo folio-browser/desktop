@@ -1,0 +1,21 @@
+--- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
++++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
+@@ -5251,6 +5251,18 @@
+       tab.initialize();
+     }
+ 
++    // Folio (2026-12-22): a session saved while a split view was changing (a crash) can name more tabs than it holds. Its
++    // node is then never made and its tabs would be dropped without a word: they come back as normal tabs instead.
++    for (const splitView of splitViewWorkingData.values()) {
++      if (!splitView.node) {
++        for (const tab of splitView.tabs) {
++          if (!tab.parentNode) {
++            tabsFragment.appendChild(tab);
++          }
++        }
++      }
++    }
++
+     // inject the top-level tab and tab group DOM nodes
+     this.tabContainer.appendChild(tabsFragment);
+ 

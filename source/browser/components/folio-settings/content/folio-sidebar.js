@@ -238,7 +238,8 @@ var FolioSidebar = {
   // "Folio has been updated" (2026-12-14, Sammy: Zen shows what changed after every update). Shown once per new build,
   // never on a first run. Newest release first; keep each list short and in users' words.
   WHATS_NEW: [
-    { build: "beta5.3", title: "0.5.3b" },  // the "Folio has been updated" card subtitle: RAISE THIS every release
+    { build: "beta5.4", title: "0.5.4b" },  // the "Folio has been updated" card subtitle: RAISE THIS every release
+    { build: "beta5.3", title: "0.5.3b" },
     { build: "beta5.1", title: "0.5.1b" },
     { build: "beta5", title: "0.5b" },
     { build: "beta4.2", title: "0.4.2b" },
@@ -1955,6 +1956,22 @@ var FolioSidebar = {
     this.renderTabs();
   },
 
+  // A tab whose space no longer exists is open but in no list, so nobody can see it (2026-12-22, found by the robots: a crash
+  // between deleting a space and the next session save; a space removed by sync does the same). It moves to the first space.
+  rescueTabs() {
+    if (typeof gBrowser == "undefined" || document.documentElement.hasAttribute("folio-little")) return 0;
+    const ids = new Set(this.spaces().map(s => s.id)), home = this.spaces()[0].id;
+    let n = 0;
+    for (const t of gBrowser.tabs) {
+      if (t.folioPlaceholder || t.closing) continue;
+      const sp = this.tabSpace(t);
+      if (sp === this.SHARED || ids.has(sp)) continue;
+      this.setTabSpace(t, home); n++;
+    }
+    if (n) { this._spaceSig = null; this.renderSpaces(); this.renderTabs(); }
+    return n;
+  },
+
   // Drag a tab: see FolioTabDrag.
   attachDrag(row, tab) {
     row.addEventListener("pointerdown", (e) => {
@@ -2405,8 +2422,12 @@ var FolioSidebar = {
       clearTimeout(this._restoreRender);
       this._restoreRender = setTimeout(() => this.renderTabs(), 50);
     });
+    // 1.5 s: deleting a space closes its own tabs right after the list changes, and a restored tab gets its saved space late.
+    const rescue = () => { clearTimeout(this._rescue); this._rescue = setTimeout(() => this.rescueTabs(), 1500); };
+    Services.prefs.addObserver("folio.spaces", rescue);
+    window.addEventListener("unload", () => { clearTimeout(this._rescue); Services.prefs.removeObserver("folio.spaces", rescue); }, { once: true });
     // Lazy restored tabs never fire SSTabRestoring until opened: redraw once the whole window is restored.
-    window.addEventListener("SSWindowRestored", () => { clearTimeout(this._restoreRender); this._restoreRender = setTimeout(() => this.renderTabs(), 50); });
+    window.addEventListener("SSWindowRestored", () => { clearTimeout(this._restoreRender); this._restoreRender = setTimeout(() => this.renderTabs(), 50); rescue(); });
     // The first window of a start that restores a session waits for it (with a 2.5 s safety limit), then shows the list once.
     {
       let firstWindow = true;

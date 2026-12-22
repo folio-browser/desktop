@@ -519,7 +519,19 @@ export class FolioClaudeChild extends JSWindowActorChild {
       const field = el.localName === "input" || el.localName === "textarea";
       if (field) {
         // setUserInput = the same path as a person typing or autofill: trusted input + change events, page frameworks see it
-        el.setUserInput((clear ? "" : el.value) + String(text ?? ""));
+        const pick = el.localName === "input" && /^(date|time|month|week|datetime-local)$/.test(el.type);
+        const v = pick ? String(text ?? "").trim() : (clear ? "" : el.value) + String(text ?? "");
+        if (pick) {
+          // setUserInput saves a date without repainting its box (HTMLInputElement::SetValueInternal), so set .value first: that repaints it
+          const was = el.value;
+          el.value = v;
+          if (v && !el.value) {
+            el.value = was;
+            const like = { date: "2027-01-31", time: "18:00", month: "2027-01", week: "2027-W05", "datetime-local": "2027-01-31T18:00" }[el.type];
+            return { ok: false, error: `${ref} is a ${el.type} field: write it like ${like}. Nothing was changed.` };
+          }
+        }
+        el.setUserInput(v);
       } else if (el.isContentEditable || this.editRoot(el)?.isContentEditable) {
         if (clear) { this.doc.execCommand("selectAll"); this.doc.execCommand("delete"); }
         if (text) this.doc.execCommand("insertText", false, String(text));

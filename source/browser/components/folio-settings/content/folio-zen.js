@@ -149,8 +149,13 @@ var FolioZen = {
     if (!urlbar || !input || document.getElementById("folio-url-domain")) return;
     const label = document.createXULElement("label");
     label.id = "folio-url-domain";
-    label.setAttribute("crop", "end");
+    // The END of a name says whose site it is (www.paypal.com.x.evil.com is evil.com). A name too long for the bar loses
+    // its start, never its end (2026-12-22: it was centred and cut on both sides, so a fake could show "paypal.com").
+    const name = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+    label.append(name);
     input.after(label);
+    const fit = new ResizeObserver(() => label.toggleAttribute("long", name.offsetWidth > label.clientWidth + 1));
+    fit.observe(label); fit.observe(name);
     const update = () => {
       let host = "";
       try {
@@ -159,7 +164,7 @@ var FolioZen = {
           host = uri.host.replace(/^www\./, "");
         }
       } catch (e) {}
-      if (host) { label.setAttribute("value", host); urlbar.setAttribute("folio-domain", ""); }
+      if (host) { name.textContent = host; urlbar.setAttribute("folio-domain", ""); }
       else urlbar.removeAttribute("folio-domain");
     };
     for (const ev of ["focus", "blur", "input"]) input.addEventListener(ev, () => setTimeout(update, 0));

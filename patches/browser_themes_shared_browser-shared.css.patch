@@ -1,6 +1,76 @@
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1778,3 +1778,2649 @@
+@@ -442,15 +442,13 @@
+   }
+ 
+   @media (-moz-platform: linux) and (-moz-gtk-csd-reversed-placement: 0) {
+-    :root:not([sizemode="normal"]) &[type="pre-tabs"],
+-    :root[tiled] &[type="pre-tabs"] {
++    :root:not([sizemode="normal"]) &[type="pre-tabs"] {
+       display: none;
+     }
+   }
+ 
+   @media (-moz-gtk-csd-reversed-placement) {
+-    :root:not([sizemode="normal"]) &[type="post-tabs"],
+-    :root[tiled] &[type="post-tabs"] {
++    :root:not([sizemode="normal"]) &[type="post-tabs"] {
+       display: none;
+     }
+   }
+@@ -609,21 +607,19 @@
+ 
+ /* Add space to the end of the tab strip and make that space click its last
+  * visible item: the last item of the customization target, or the private
+- * browsing and content analysis indicators that follow it. In Smart Window, the
+- * app menu button follows all of them. Edges next to the window controls keep
+- * their existing spacing, so these conditions mirror the window controls'
+- * placement and visibility (see .titlebar-buttonbox-container). */
++ * browsing and content analysis indicators that follow it. Edges next to the
++ * window controls keep their existing spacing, so these conditions mirror the
++ * window controls' placement and visibility (see .titlebar-buttonbox-container). */
+ /* stylelint-disable stylelint-plugin-mozilla/use-design-tokens -- edge padding isn't a design token, see --toolbar-edge-padding. */
+-:root:not([ai-window], [privatebrowsingmode="temporary"], [contentanalysisactive])
++:root:not([privatebrowsingmode="temporary"], [contentanalysisactive])
+   #TabsToolbar-customization-target
+   > :is(toolbarbutton, toolbaritem):nth-last-child(1 of :not([hidden])),
+-:root:not([ai-window], [privatebrowsingmode="temporary"], [contentanalysisactive])
++:root:not([privatebrowsingmode="temporary"], [contentanalysisactive])
+   #TabsToolbar-customization-target
+   > toolbarpaletteitem:nth-last-child(1 of :not([hidden]))
+   > :is(toolbarbutton, toolbaritem),
+-:root[privatebrowsingmode="temporary"]:not([ai-window], [contentanalysisactive]) #TabsToolbar > .private-browsing-indicator-button,
+-:root[contentanalysisactive]:not([ai-window]) #TabsToolbar > .content-analysis-indicator,
+-:root[ai-window] #TabsToolbar > #PanelUI-button > #PanelUI-menu-button {
++:root[privatebrowsingmode="temporary"]:not([contentanalysisactive]) #TabsToolbar > .private-browsing-indicator-button,
++:root[contentanalysisactive] #TabsToolbar > .content-analysis-indicator {
+   :root:not([customtitlebar], [inFullscreen]) & {
+     padding-inline-end: var(--toolbar-edge-padding);
+   }
+@@ -1581,7 +1577,6 @@
+ 
+ #PictureInPicturePanel {
+   /* Panel variables will be tokenized in bug 2017979 */
+-  /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+   width: var(--menu-panel-width-wide);
+   font: caption;
+ }
+@@ -1728,14 +1723,6 @@
+   margin-inline-start: auto;
+ }
+ 
+-/* Smart Window Toolbar styling. With vertical tabs, the app menu button
+- * follows the ask button and provides the end padding instead. */
+-@media not -moz-pref("sidebar.verticalTabs") {
+-  :root[ai-window] #nav-bar {
+-    padding-inline-end: var(--toolbar-end-edge-padding);
+-  }
+-}
+-
+ /* AI window: hide nav bar on firstrun only; the address bar is shown at all
+    other times, including the Smart Window new tab and about:home. */
+ :root[ai-window][aiwindow-first-run] {
+@@ -1791,3 +1778,2652 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1710,7 +1780,10 @@
 +:root[folio-sidebar-toolbar] #nav-bar #forward-button { order: 2 !important; }
 +:root[folio-sidebar-toolbar] #nav-bar :is(#stop-reload-button, #reload-button) { order: 3 !important; }
 +/* The site name sits in the middle of the pill, like Safari / Zen. */
-+#urlbar[folio-domain] #folio-url-domain { justify-content: center; text-align: center; padding-inline: 0 !important; }
++#urlbar[folio-domain] #folio-url-domain { justify-content: flex-end; padding-inline: 0 !important; direction: ltr; }
++/* auto margins centre a name that fits and vanish for one that doesn't, which then runs out on the LEFT: the site's real end stays in view */
++#folio-url-domain > span { flex: none; margin-inline: auto; }
++#folio-url-domain[long] { mask-image: linear-gradient(to right, transparent, black 18px); }
 +/* Address bar: one icon each side, idle or hovered. Left: the security shield. Right: Zen. Everything else is gone
 +   from the bar (keys: copy link Ctrl+Shift+C, bookmark Ctrl+D, reader view Ctrl+Alt+R, Zen Ctrl+Alt+Z; site
 +   permissions are in the shield's panel). Permission prompts still show their icon while they're open. */
@@ -1934,7 +2007,7 @@
 +#folio-side-sounds { display: none !important; } /* removed from browser-box.inc.xhtml; hidden until the next build */
 +
 +/* The top-left button is the sound button (folio-window.js): Firefox's own speaker icon, same style as its neighbours. */
-+#sidebar-button { list-style-image: url("chrome://global/skin/media/audio.svg") !important; }
++#sidebar-button { list-style-image: url("chrome://browser/skin/tabbrowser/tab-audio-playing-small.svg") !important; }
 +
 +/* animated icons on the sound button and in its panel (Pulsoicon) */
 +#sidebar-button[folio-pulso] :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { display: none !important; }

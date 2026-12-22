@@ -1,13 +1,3 @@
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -1126,6 +1126,7 @@
-  "etp_engine",
-  "nserror",
-  "nsstring",
-+ "serde_json",
-  "thin-vec",
-  "wr_malloc_size_of",
-  "xpcom",
 --- a/browser/actors/ClickHandlerChild.sys.mjs
 +++ b/browser/actors/ClickHandlerChild.sys.mjs
 @@ -181,6 +181,27 @@
@@ -543,6 +533,20 @@
        if (extraOptions.hasKey("ai-window")) {
          document.documentElement.setAttribute("ai-window", true);
        }
+--- a/browser/base/content/browser.js
++++ b/browser/base/content/browser.js
+@@ -705,7 +705,10 @@
+ var gBrowserAllowScriptsToCloseInitialTabs = false;
+ 
+ if (AppConstants.platform != "macosx") {
+-  var gEditUIVisible = true;
++  // Folio: start false. With true, the address bar's initial select() ran the full edit-command
++  // update, including a Wayland clipboard query (~60 ms at startup). updateEditUIVisibility() in
++  // _delayedStartup sets the real value and updates the commands if edit buttons are shown.
++  var gEditUIVisible = false;
+ }
+ 
+ Object.defineProperty(this, "gReduceMotion", {
 --- a/browser/base/content/browser-safebrowsing.js
 +++ b/browser/base/content/browser-safebrowsing.js
 @@ -4,6 +4,13 @@
@@ -631,20 +635,6 @@
    },
  
    getSendTabTargets() {
---- a/browser/base/content/browser.js
-+++ b/browser/base/content/browser.js
-@@ -705,7 +705,10 @@
- var gBrowserAllowScriptsToCloseInitialTabs = false;
- 
- if (AppConstants.platform != "macosx") {
--  var gEditUIVisible = true;
-+  // Folio: start false. With true, the address bar's initial select() ran the full edit-command
-+  // update, including a Wayland clipboard query (~60 ms at startup). updateEditUIVisibility() in
-+  // _delayedStartup sets the real value and updates the commands if edit buttons are shown.
-+  var gEditUIVisible = false;
- }
- 
- Object.defineProperty(this, "gReduceMotion", {
 --- a/browser/base/content/global-scripts.js
 +++ b/browser/base/content/global-scripts.js
 @@ -20,6 +20,30 @@
@@ -744,6 +734,30 @@
  pref("startup.homepage_welcome_url.additional", "");
  // The time interval between checks for a new version (in seconds)
  pref("app.update.interval", 86400); // 24 hours
+--- a/browser/components/about/AboutRedirector.cpp
++++ b/browser/components/about/AboutRedirector.cpp
+@@ -100,6 +100,10 @@
+          nsIAboutModule::HIDE_FROM_ABOUTABOUT},
+     {"policies", "chrome://browser/content/policies/aboutPolicies.html",
+      nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
++    {"folio-newtab", "chrome://browser/content/folio-settings/folio-newtab.html",
++     nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},  // Folio new tab
++    {"folio", "chrome://browser/content/folio-settings/about-folio.html",
++     nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},  // Folio
+     {"preferences", "chrome://browser/content/preferences/preferences.xhtml",
+      nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
+     {"privatebrowsing", "chrome://browser/content/aboutPrivateBrowsing.html",
+--- a/browser/components/about/components.conf
++++ b/browser/components/about/components.conf
+@@ -3,6 +3,8 @@
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+ pages = [
++    'folio',  # Folio
++    'folio-newtab',  # Folio new tab
+     'aichatcontent',
+     'asrouter',
+     'blocked',
 --- a/browser/components/BrowserContentHandler.sys.mjs
 +++ b/browser/components/BrowserContentHandler.sys.mjs
 @@ -633,6 +633,28 @@
@@ -849,30 +863,16 @@
  
      let signingRequired;
      if (AppConstants.MOZ_REQUIRE_SIGNING) {
---- a/browser/components/about/AboutRedirector.cpp
-+++ b/browser/components/about/AboutRedirector.cpp
-@@ -100,6 +100,10 @@
-          nsIAboutModule::HIDE_FROM_ABOUTABOUT},
-     {"policies", "chrome://browser/content/policies/aboutPolicies.html",
-      nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
-+    {"folio-newtab", "chrome://browser/content/folio-settings/folio-newtab.html",
-+     nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},  // Folio new tab
-+    {"folio", "chrome://browser/content/folio-settings/about-folio.html",
-+     nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},  // Folio
-     {"preferences", "chrome://browser/content/preferences/preferences.xhtml",
-      nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
-     {"privatebrowsing", "chrome://browser/content/aboutPrivateBrowsing.html",
---- a/browser/components/about/components.conf
-+++ b/browser/components/about/components.conf
-@@ -3,6 +3,8 @@
- # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+--- a/browser/components/customizableui/content/customizeMode.inc.xhtml
++++ b/browser/components/customizableui/content/customizeMode.inc.xhtml
+@@ -71,6 +71,7 @@
+ <label is="text-link"
+        id="customization-lwtheme-link"
+        class="customization-link"
++       hidden="true"
+        data-l10n-id="customize-mode-lwthemes-link-2" />
  
- pages = [
-+    'folio',  # Folio
-+    'folio-newtab',  # Folio new tab
-     'aichatcontent',
-     'asrouter',
-     'blocked',
+ <button id="whimsy-button"
 --- a/browser/components/customizableui/CustomizableUI.sys.mjs
 +++ b/browser/components/customizableui/CustomizableUI.sys.mjs
 @@ -8280,6 +8280,20 @@
@@ -896,16 +896,6 @@
     * Makes the OverflowableToolbar inert and moves all overflowable items back
     * into the customization target of the toolbar.
     */
---- a/browser/components/customizableui/content/customizeMode.inc.xhtml
-+++ b/browser/components/customizableui/content/customizeMode.inc.xhtml
-@@ -71,6 +71,7 @@
- <label is="text-link"
-        id="customization-lwtheme-link"
-        class="customization-link"
-+       hidden="true"
-        data-l10n-id="customize-mode-lwthemes-link-2" />
- 
- <button id="whimsy-button"
 --- a/browser/components/migration/ChromeMigrationUtils.sys.mjs
 +++ b/browser/components/migration/ChromeMigrationUtils.sys.mjs
 @@ -300,6 +300,9 @@
@@ -1210,6 +1200,45 @@
      // See if the zoom pref is cached.
      let ctxt = this._loadContextFromBrowser(browser);
      let pref = this._cps2.getCachedByDomainAndName(aURI.spec, this.name, ctxt);
+--- a/browser/components/tabbrowser/Tabbrowser.sys.mjs
++++ b/browser/components/tabbrowser/Tabbrowser.sys.mjs
+@@ -5251,6 +5251,18 @@
+       tab.initialize();
+     }
+ 
++    // Folio (2026-12-22): a session saved while a split view was changing (a crash) can name more tabs than it holds. Its
++    // node is then never made and its tabs would be dropped without a word: they come back as normal tabs instead.
++    for (const splitView of splitViewWorkingData.values()) {
++      if (!splitView.node) {
++        for (const tab of splitView.tabs) {
++          if (!tab.parentNode) {
++            tabsFragment.appendChild(tab);
++          }
++        }
++      }
++    }
++
+     // inject the top-level tab and tab group DOM nodes
+     this.tabContainer.appendChild(tabsFragment);
+ 
+--- a/browser/components/urlbar/content/UrlbarInputBase.mjs
++++ b/browser/components/urlbar/content/UrlbarInputBase.mjs
+@@ -1812,6 +1812,15 @@
+    */
+   // eslint-disable-next-line complexity
+   pickResult({ result, event, element = null, browserId = null }) {
++    // Folio: a bang completion row fills the input with the bang instead of loading anything.
++    if (result?.payload?.folioFill) {
++      this.value = result.payload.folioFill;
++      this.focus();
++      this.selectionStart = this.selectionEnd = this.value.length;
++      this.search(this.value);
++      return;
++    }
++
+     if (element?.classList.contains("urlbarView-button-menu")) {
+       this.view.openResultMenu(result, element);
+       return;
 --- a/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
 +++ b/browser/components/urlbar/QuickActionsLoaderDefault.sys.mjs
 @@ -144,6 +144,8 @@
@@ -1261,24 +1290,6 @@
        blockL10n: L10N_SCHEMA,
        bookmarkDateMs: {
          type: "number",
---- a/browser/components/urlbar/content/UrlbarInputBase.mjs
-+++ b/browser/components/urlbar/content/UrlbarInputBase.mjs
-@@ -1812,6 +1812,15 @@
-    */
-   // eslint-disable-next-line complexity
-   pickResult({ result, event, element = null, browserId = null }) {
-+    // Folio: a bang completion row fills the input with the bang instead of loading anything.
-+    if (result?.payload?.folioFill) {
-+      this.value = result.payload.folioFill;
-+      this.focus();
-+      this.selectionStart = this.selectionEnd = this.value.length;
-+      this.search(this.value);
-+      return;
-+    }
-+
-     if (element?.classList.contains("urlbarView-button-menu")) {
-       this.view.openResultMenu(result, element);
-       return;
 --- a/browser/extensions/moz.build
 +++ b/browser/extensions/moz.build
 @@ -2,12 +2,14 @@
@@ -1549,7 +1560,77 @@
 +export const BuiltInThemeConfig = new Map();
 --- a/browser/themes/shared/browser-shared.css
 +++ b/browser/themes/shared/browser-shared.css
-@@ -1778,3 +1778,2649 @@
+@@ -442,15 +442,13 @@
+   }
+ 
+   @media (-moz-platform: linux) and (-moz-gtk-csd-reversed-placement: 0) {
+-    :root:not([sizemode="normal"]) &[type="pre-tabs"],
+-    :root[tiled] &[type="pre-tabs"] {
++    :root:not([sizemode="normal"]) &[type="pre-tabs"] {
+       display: none;
+     }
+   }
+ 
+   @media (-moz-gtk-csd-reversed-placement) {
+-    :root:not([sizemode="normal"]) &[type="post-tabs"],
+-    :root[tiled] &[type="post-tabs"] {
++    :root:not([sizemode="normal"]) &[type="post-tabs"] {
+       display: none;
+     }
+   }
+@@ -609,21 +607,19 @@
+ 
+ /* Add space to the end of the tab strip and make that space click its last
+  * visible item: the last item of the customization target, or the private
+- * browsing and content analysis indicators that follow it. In Smart Window, the
+- * app menu button follows all of them. Edges next to the window controls keep
+- * their existing spacing, so these conditions mirror the window controls'
+- * placement and visibility (see .titlebar-buttonbox-container). */
++ * browsing and content analysis indicators that follow it. Edges next to the
++ * window controls keep their existing spacing, so these conditions mirror the
++ * window controls' placement and visibility (see .titlebar-buttonbox-container). */
+ /* stylelint-disable stylelint-plugin-mozilla/use-design-tokens -- edge padding isn't a design token, see --toolbar-edge-padding. */
+-:root:not([ai-window], [privatebrowsingmode="temporary"], [contentanalysisactive])
++:root:not([privatebrowsingmode="temporary"], [contentanalysisactive])
+   #TabsToolbar-customization-target
+   > :is(toolbarbutton, toolbaritem):nth-last-child(1 of :not([hidden])),
+-:root:not([ai-window], [privatebrowsingmode="temporary"], [contentanalysisactive])
++:root:not([privatebrowsingmode="temporary"], [contentanalysisactive])
+   #TabsToolbar-customization-target
+   > toolbarpaletteitem:nth-last-child(1 of :not([hidden]))
+   > :is(toolbarbutton, toolbaritem),
+-:root[privatebrowsingmode="temporary"]:not([ai-window], [contentanalysisactive]) #TabsToolbar > .private-browsing-indicator-button,
+-:root[contentanalysisactive]:not([ai-window]) #TabsToolbar > .content-analysis-indicator,
+-:root[ai-window] #TabsToolbar > #PanelUI-button > #PanelUI-menu-button {
++:root[privatebrowsingmode="temporary"]:not([contentanalysisactive]) #TabsToolbar > .private-browsing-indicator-button,
++:root[contentanalysisactive] #TabsToolbar > .content-analysis-indicator {
+   :root:not([customtitlebar], [inFullscreen]) & {
+     padding-inline-end: var(--toolbar-edge-padding);
+   }
+@@ -1581,7 +1577,6 @@
+ 
+ #PictureInPicturePanel {
+   /* Panel variables will be tokenized in bug 2017979 */
+-  /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
+   width: var(--menu-panel-width-wide);
+   font: caption;
+ }
+@@ -1728,14 +1723,6 @@
+   margin-inline-start: auto;
+ }
+ 
+-/* Smart Window Toolbar styling. With vertical tabs, the app menu button
+- * follows the ask button and provides the end padding instead. */
+-@media not -moz-pref("sidebar.verticalTabs") {
+-  :root[ai-window] #nav-bar {
+-    padding-inline-end: var(--toolbar-end-edge-padding);
+-  }
+-}
+-
+ /* AI window: hide nav bar on firstrun only; the address bar is shown at all
+    other times, including the Smart Window new tab and about:home. */
+ :root[ai-window][aiwindow-first-run] {
+@@ -1791,3 +1778,2652 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -3259,7 +3340,10 @@
 +:root[folio-sidebar-toolbar] #nav-bar #forward-button { order: 2 !important; }
 +:root[folio-sidebar-toolbar] #nav-bar :is(#stop-reload-button, #reload-button) { order: 3 !important; }
 +/* The site name sits in the middle of the pill, like Safari / Zen. */
-+#urlbar[folio-domain] #folio-url-domain { justify-content: center; text-align: center; padding-inline: 0 !important; }
++#urlbar[folio-domain] #folio-url-domain { justify-content: flex-end; padding-inline: 0 !important; direction: ltr; }
++/* auto margins centre a name that fits and vanish for one that doesn't, which then runs out on the LEFT: the site's real end stays in view */
++#folio-url-domain > span { flex: none; margin-inline: auto; }
++#folio-url-domain[long] { mask-image: linear-gradient(to right, transparent, black 18px); }
 +/* Address bar: one icon each side, idle or hovered. Left: the security shield. Right: Zen. Everything else is gone
 +   from the bar (keys: copy link Ctrl+Shift+C, bookmark Ctrl+D, reader view Ctrl+Alt+R, Zen Ctrl+Alt+Z; site
 +   permissions are in the shield's panel). Permission prompts still show their icon while they're open. */
@@ -3483,7 +3567,7 @@
 +#folio-side-sounds { display: none !important; } /* removed from browser-box.inc.xhtml; hidden until the next build */
 +
 +/* The top-left button is the sound button (folio-window.js): Firefox's own speaker icon, same style as its neighbours. */
-+#sidebar-button { list-style-image: url("chrome://global/skin/media/audio.svg") !important; }
++#sidebar-button { list-style-image: url("chrome://browser/skin/tabbrowser/tab-audio-playing-small.svg") !important; }
 +
 +/* animated icons on the sound button and in its panel (Pulsoicon) */
 +#sidebar-button[folio-pulso] :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { display: none !important; }
@@ -4270,6 +4354,16 @@
        "benchmark"
      ),
      new Item(
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1126,6 +1126,7 @@
+  "etp_engine",
+  "nserror",
+  "nsstring",
++ "serde_json",
+  "thin-vec",
+  "wr_malloc_size_of",
+  "xpcom",
 --- a/dom/base/Navigator.cpp
 +++ b/dom/base/Navigator.cpp
 @@ -31,6 +31,7 @@
@@ -4835,181 +4929,6 @@
  #include "mozilla/moz_zucchini.h"
  
  #include "absl/types/optional.h"
---- a/toolkit/components/content-classifier/ContentClassifierFeatureUtils.cpp
-+++ b/toolkit/components/content-classifier/ContentClassifierFeatureUtils.cpp
-@@ -14,6 +14,7 @@
- #include "mozilla/glean/NetwerkMetrics.h"
- #include "mozilla/Services.h"
- #include "mozilla/StaticPtr.h"
-+#include "mozilla/StaticPrefs_privacy.h"
- #include "nsAtom.h"
- #include "nsIChannel.h"
- #include "nsIEffectiveTLDService.h"
-@@ -72,6 +73,19 @@
- }
- 
- /* static */
-+// Folio: its own block lists also apply to first-party subresources (never the document itself).
-+// Firefox 161 renamed IsThirdPartyUnlessAnnotating to ShouldClassifyForETP and added AddonMayLoad: kept for both paths.
-+bool ContentClassifierFeatureUtils::IsFolioBlockable(
-+    const ContentClassifierRequest& aRequest, ClassifyMode aMode) {
-+  if (ShouldClassifyForETP(aRequest, aMode)) {
-+    return true;
-+  }
-+  return StaticPrefs::privacy_trackingprotection_content_folio_first_party() &&
-+         !aRequest.AddonMayLoad() &&
-+         !aRequest.RequestType().EqualsLiteral("document");
-+}
-+
-+/* static */
- bool ContentClassifierFeatureUtils::ShouldClassifyNonPassiveForETP(
-     const ContentClassifierRequest& aRequest, ClassifyMode aMode) {
-   return !aRequest.IsPassiveContent() && ShouldClassifyForETP(aRequest, aMode);
---- a/toolkit/components/content-classifier/ContentClassifierFeatureUtils.h
-+++ b/toolkit/components/content-classifier/ContentClassifierFeatureUtils.h
-@@ -32,6 +32,10 @@
-   // media) in every mode.
-   static bool ShouldClassifyNonPassiveForETP(
-       const ContentClassifierRequest& aRequest, ClassifyMode aMode);
-+  // Folio's built-in blocker (test_block): uBlock-style lists also block a site's own ad/tracker requests, never
-+  // the page document itself (pref privacy.trackingprotection.content.folio.first_party, default on).
-+  static bool IsFolioBlockable(const ContentClassifierRequest& aRequest,
-+                               ClassifyMode aMode);
-   static bool IsNonRecommendedAddonRequest(
-       const ContentClassifierRequest& aRequest, ClassifyMode aMode);
-   static void HarmfulAddonCancelChannelCallback(nsIChannel* aChannel);
---- a/toolkit/components/content-classifier/ContentClassifierService.cpp
-+++ b/toolkit/components/content-classifier/ContentClassifierService.cpp
-@@ -155,7 +155,7 @@
-      nsIWebProgressListener::STATE_ALLOWED_TRACKING_CONTENT,
-      NS_ERROR_TRACKING_URI, false, false,
-      Some(nsIScopedPrefs::PRIVACY_TRACKINGPROTECTION_CONTENT_TEST_ENABLED),
--     &ContentClassifierFeatureUtils::ShouldClassifyForETP, nullptr},
-+     &ContentClassifierFeatureUtils::IsFolioBlockable, nullptr},
-     {"test_annotate"_ns, Span<const nsLiteralCString>(kTestAnnotateListIds),
-      nsIClassifiedChannel::ClassificationFlags::CLASSIFIED_TRACKING,
-      nsIWebProgressListener::STATE_LOADED_LEVEL_1_TRACKING_CONTENT,
-@@ -424,6 +424,8 @@
-     if (HasAnyActiveRemoteSettingsFeatures()) {
-       service->InitRSClient();
-     }
-+    // Folio: and (re)load the ad blocker's local lists (Settings switch turned back on).
-+    service->MaybeLoadFolioLists();
-     return;
-   }
- 
-@@ -620,9 +622,28 @@
-     InitRSClient();
-   }
- 
-+  // Folio: the built-in ad blocker (FolioBlocker.sys.mjs) keeps its filter lists as local files named in
-+  // ...protection.test_list_urls. Upstream only loads those when that pref CHANGES; load them at startup too.
-+  MaybeLoadFolioLists();
-+
-   ContentClassifierPrefMirror::Init();
- }
- 
-+void ContentClassifierService::MaybeLoadFolioLists() {
-+  if (!sEnabled) {
-+    return;
-+  }
-+  nsAutoCString urls;
-+  Preferences::GetCString(
-+      "privacy.trackingprotection.content.protection.test_list_urls", urls);
-+  if (urls.IsEmpty()) {
-+    return;
-+  }
-+  nsTArray<nsCString> updated;
-+  updated.AppendElement("test_block"_ns);
-+  ProcessListChanges(updated, {});
-+}
-+
- void ContentClassifierService::InitRSClient() {
-   MOZ_ASSERT(NS_IsMainThread());
- 
-@@ -1354,6 +1375,23 @@
-                 "\"{}\": {:#x}",
-                 aFeature.mName, static_cast<uint32_t>(rv));
-     aEngineOutput = nullptr;
-+    return rv;
-+  }
-+  // Folio: a list line "! folio-resources-file: <path>" (a comment to the
-+  // filter parser) names the scriptlet resources JSON written by
-+  // FolioBlocker.sys.mjs. Read here, on the build thread, with the engine not
-+  // yet shared.
-+  constexpr auto kResourcesMarker = "! folio-resources-file: "_ns;
-+  for (const nsCString& rule : aRules) {
-+    if (StringBeginsWith(rule, kResourcesMarker)) {
-+      nsAutoCString path(Substring(rule, kResourcesMarker.Length()));
-+      path.Trim(" \t\r\n");
-+      nsresult rrv = aEngineOutput->UseResourcesFile(path);
-+      MOZ_LOG_FMT(gContentClassifierLog, LogLevel::Info,
-+                  "BuildEngineFromRules - Folio resources {}: {:#x}",
-+                  path.get(), static_cast<uint32_t>(rrv));
-+      break;
-+    }
-   }
-   return rv;
- }
-@@ -1895,3 +1933,45 @@
- }
- 
- }  // namespace mozilla
-+
-+namespace mozilla {
-+
-+// ---- Folio: cosmetic filtering for the built-in ad blocker (2026-11-24) ----
-+// Sync on the main thread, under mLock like every engine call (the engine's
-+// regex cache is not thread-safe; the lock serializes it with classification).
-+
-+NS_IMETHODIMP ContentClassifierService::FolioCosmetic(const nsACString& aUrl,
-+                                                      nsACString& aHide,
-+                                                      nsACString& aExceptions,
-+                                                      nsACString& aScript,
-+                                                      bool* aGenerichide) {
-+  NS_ENSURE_ARG_POINTER(aGenerichide);
-+  *aGenerichide = false;
-+  if (!IsInitialized()) {
-+    return NS_ERROR_NOT_INITIALIZED;
-+  }
-+  MutexAutoLock lock(mLock);
-+  auto entry = mEngines.Lookup("test_block"_ns);
-+  if (!entry || !entry.Data()) {
-+    return NS_ERROR_NOT_AVAILABLE;
-+  }
-+  return entry.Data()->CosmeticResources(aUrl, aHide, aExceptions, aScript,
-+                                         aGenerichide);
-+}
-+
-+NS_IMETHODIMP ContentClassifierService::FolioClassIdSelectors(
-+    const nsACString& aClasses, const nsACString& aIds,
-+    const nsACString& aExceptions, nsACString& aSelectors) {
-+  if (!IsInitialized()) {
-+    return NS_ERROR_NOT_INITIALIZED;
-+  }
-+  MutexAutoLock lock(mLock);
-+  auto entry = mEngines.Lookup("test_block"_ns);
-+  if (!entry || !entry.Data()) {
-+    return NS_ERROR_NOT_AVAILABLE;
-+  }
-+  return entry.Data()->ClassIdSelectors(aClasses, aIds, aExceptions,
-+                                        aSelectors);
-+}
-+
-+}  // namespace mozilla
---- a/toolkit/components/content-classifier/ContentClassifierService.h
-+++ b/toolkit/components/content-classifier/ContentClassifierService.h
-@@ -322,6 +322,10 @@
-   void ProcessListChanges(const nsTArray<nsCString>& aUpdated,
-                           const nsTArray<nsCString>& aRemoved);
- 
-+  // Folio: load the built-in ad blocker's local filter lists (test_block
-+  // engine, ...protection.test_list_urls) if protection is on. Main thread.
-+  void MaybeLoadFolioLists();
-+
-   // This rebuilds the given features,
-   // according to that preference snapshot. This also means that features that
-   // aren't referenced by the current pref snapshot are going to have their
 --- a/toolkit/components/content-classifier/content_classifier_engine/Cargo.toml
 +++ b/toolkit/components/content-classifier/content_classifier_engine/Cargo.toml
 @@ -8,6 +8,7 @@
@@ -5188,6 +5107,181 @@
 +    (*engine).engine.use_resources(resources);
 +    NS_OK
 +}
+--- a/toolkit/components/content-classifier/ContentClassifierFeatureUtils.cpp
++++ b/toolkit/components/content-classifier/ContentClassifierFeatureUtils.cpp
+@@ -14,6 +14,7 @@
+ #include "mozilla/glean/NetwerkMetrics.h"
+ #include "mozilla/Services.h"
+ #include "mozilla/StaticPtr.h"
++#include "mozilla/StaticPrefs_privacy.h"
+ #include "nsAtom.h"
+ #include "nsIChannel.h"
+ #include "nsIEffectiveTLDService.h"
+@@ -72,6 +73,19 @@
+ }
+ 
+ /* static */
++// Folio: its own block lists also apply to first-party subresources (never the document itself).
++// Firefox 161 renamed IsThirdPartyUnlessAnnotating to ShouldClassifyForETP and added AddonMayLoad: kept for both paths.
++bool ContentClassifierFeatureUtils::IsFolioBlockable(
++    const ContentClassifierRequest& aRequest, ClassifyMode aMode) {
++  if (ShouldClassifyForETP(aRequest, aMode)) {
++    return true;
++  }
++  return StaticPrefs::privacy_trackingprotection_content_folio_first_party() &&
++         !aRequest.AddonMayLoad() &&
++         !aRequest.RequestType().EqualsLiteral("document");
++}
++
++/* static */
+ bool ContentClassifierFeatureUtils::ShouldClassifyNonPassiveForETP(
+     const ContentClassifierRequest& aRequest, ClassifyMode aMode) {
+   return !aRequest.IsPassiveContent() && ShouldClassifyForETP(aRequest, aMode);
+--- a/toolkit/components/content-classifier/ContentClassifierFeatureUtils.h
++++ b/toolkit/components/content-classifier/ContentClassifierFeatureUtils.h
+@@ -32,6 +32,10 @@
+   // media) in every mode.
+   static bool ShouldClassifyNonPassiveForETP(
+       const ContentClassifierRequest& aRequest, ClassifyMode aMode);
++  // Folio's built-in blocker (test_block): uBlock-style lists also block a site's own ad/tracker requests, never
++  // the page document itself (pref privacy.trackingprotection.content.folio.first_party, default on).
++  static bool IsFolioBlockable(const ContentClassifierRequest& aRequest,
++                               ClassifyMode aMode);
+   static bool IsNonRecommendedAddonRequest(
+       const ContentClassifierRequest& aRequest, ClassifyMode aMode);
+   static void HarmfulAddonCancelChannelCallback(nsIChannel* aChannel);
+--- a/toolkit/components/content-classifier/ContentClassifierService.cpp
++++ b/toolkit/components/content-classifier/ContentClassifierService.cpp
+@@ -155,7 +155,7 @@
+      nsIWebProgressListener::STATE_ALLOWED_TRACKING_CONTENT,
+      NS_ERROR_TRACKING_URI, false, false,
+      Some(nsIScopedPrefs::PRIVACY_TRACKINGPROTECTION_CONTENT_TEST_ENABLED),
+-     &ContentClassifierFeatureUtils::ShouldClassifyForETP, nullptr},
++     &ContentClassifierFeatureUtils::IsFolioBlockable, nullptr},
+     {"test_annotate"_ns, Span<const nsLiteralCString>(kTestAnnotateListIds),
+      nsIClassifiedChannel::ClassificationFlags::CLASSIFIED_TRACKING,
+      nsIWebProgressListener::STATE_LOADED_LEVEL_1_TRACKING_CONTENT,
+@@ -424,6 +424,8 @@
+     if (HasAnyActiveRemoteSettingsFeatures()) {
+       service->InitRSClient();
+     }
++    // Folio: and (re)load the ad blocker's local lists (Settings switch turned back on).
++    service->MaybeLoadFolioLists();
+     return;
+   }
+ 
+@@ -620,9 +622,28 @@
+     InitRSClient();
+   }
+ 
++  // Folio: the built-in ad blocker (FolioBlocker.sys.mjs) keeps its filter lists as local files named in
++  // ...protection.test_list_urls. Upstream only loads those when that pref CHANGES; load them at startup too.
++  MaybeLoadFolioLists();
++
+   ContentClassifierPrefMirror::Init();
+ }
+ 
++void ContentClassifierService::MaybeLoadFolioLists() {
++  if (!sEnabled) {
++    return;
++  }
++  nsAutoCString urls;
++  Preferences::GetCString(
++      "privacy.trackingprotection.content.protection.test_list_urls", urls);
++  if (urls.IsEmpty()) {
++    return;
++  }
++  nsTArray<nsCString> updated;
++  updated.AppendElement("test_block"_ns);
++  ProcessListChanges(updated, {});
++}
++
+ void ContentClassifierService::InitRSClient() {
+   MOZ_ASSERT(NS_IsMainThread());
+ 
+@@ -1354,6 +1375,23 @@
+                 "\"{}\": {:#x}",
+                 aFeature.mName, static_cast<uint32_t>(rv));
+     aEngineOutput = nullptr;
++    return rv;
++  }
++  // Folio: a list line "! folio-resources-file: <path>" (a comment to the
++  // filter parser) names the scriptlet resources JSON written by
++  // FolioBlocker.sys.mjs. Read here, on the build thread, with the engine not
++  // yet shared.
++  constexpr auto kResourcesMarker = "! folio-resources-file: "_ns;
++  for (const nsCString& rule : aRules) {
++    if (StringBeginsWith(rule, kResourcesMarker)) {
++      nsAutoCString path(Substring(rule, kResourcesMarker.Length()));
++      path.Trim(" \t\r\n");
++      nsresult rrv = aEngineOutput->UseResourcesFile(path);
++      MOZ_LOG_FMT(gContentClassifierLog, LogLevel::Info,
++                  "BuildEngineFromRules - Folio resources {}: {:#x}",
++                  path.get(), static_cast<uint32_t>(rrv));
++      break;
++    }
+   }
+   return rv;
+ }
+@@ -1895,3 +1933,45 @@
+ }
+ 
+ }  // namespace mozilla
++
++namespace mozilla {
++
++// ---- Folio: cosmetic filtering for the built-in ad blocker (2026-11-24) ----
++// Sync on the main thread, under mLock like every engine call (the engine's
++// regex cache is not thread-safe; the lock serializes it with classification).
++
++NS_IMETHODIMP ContentClassifierService::FolioCosmetic(const nsACString& aUrl,
++                                                      nsACString& aHide,
++                                                      nsACString& aExceptions,
++                                                      nsACString& aScript,
++                                                      bool* aGenerichide) {
++  NS_ENSURE_ARG_POINTER(aGenerichide);
++  *aGenerichide = false;
++  if (!IsInitialized()) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  MutexAutoLock lock(mLock);
++  auto entry = mEngines.Lookup("test_block"_ns);
++  if (!entry || !entry.Data()) {
++    return NS_ERROR_NOT_AVAILABLE;
++  }
++  return entry.Data()->CosmeticResources(aUrl, aHide, aExceptions, aScript,
++                                         aGenerichide);
++}
++
++NS_IMETHODIMP ContentClassifierService::FolioClassIdSelectors(
++    const nsACString& aClasses, const nsACString& aIds,
++    const nsACString& aExceptions, nsACString& aSelectors) {
++  if (!IsInitialized()) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  MutexAutoLock lock(mLock);
++  auto entry = mEngines.Lookup("test_block"_ns);
++  if (!entry || !entry.Data()) {
++    return NS_ERROR_NOT_AVAILABLE;
++  }
++  return entry.Data()->ClassIdSelectors(aClasses, aIds, aExceptions,
++                                        aSelectors);
++}
++
++}  // namespace mozilla
+--- a/toolkit/components/content-classifier/ContentClassifierService.h
++++ b/toolkit/components/content-classifier/ContentClassifierService.h
+@@ -322,6 +322,10 @@
+   void ProcessListChanges(const nsTArray<nsCString>& aUpdated,
+                           const nsTArray<nsCString>& aRemoved);
+ 
++  // Folio: load the built-in ad blocker's local filter lists (test_block
++  // engine, ...protection.test_list_urls) if protection is on. Main thread.
++  void MaybeLoadFolioLists();
++
+   // This rebuilds the given features,
+   // according to that preference snapshot. This also means that features that
+   // aren't referenced by the current pref snapshot are going to have their
 --- a/toolkit/components/content-classifier/etp_engine/src/cosmetic_filter_cache.rs
 +++ b/toolkit/components/content-classifier/etp_engine/src/cosmetic_filter_cache.rs
 @@ -239,7 +239,10 @@
@@ -5345,6 +5439,19 @@
  
    void ReportBlockedFontFamily(const gfxFontFamily& aFamily) const;
    void ReportBlockedFontFamily(const mozilla::fontlist::Family& aFamily) const;
+--- a/toolkit/components/resistfingerprinting/RFPTargetsDefault.inc
++++ b/toolkit/components/resistfingerprinting/RFPTargetsDefault.inc
+@@ -13,6 +13,10 @@
+ DESKTOP_DEFAULT(NavigatorHWConcurrencyTiered)
+ DESKTOP_DEFAULT(MaxTouchPointsCollapse)
+ DESKTOP_DEFAULT(IMEStyle)
++DESKTOP_DEFAULT(FontFarbling)
++DESKTOP_DEFAULT(AudioFarbling)
++DESKTOP_DEFAULT(PluginFarbling)
++DESKTOP_DEFAULT(HWConcurrencyFarbling)
+ 
+ #ifdef NIGHTLY_BUILD
+ DESKTOP_DEFAULT(WebGLRendererConstant)
 --- a/toolkit/components/resistfingerprinting/RFPTargets.inc
 +++ b/toolkit/components/resistfingerprinting/RFPTargets.inc
 @@ -114,6 +114,13 @@
@@ -5361,19 +5468,6 @@
  
  /*
   * In certain cases, we precompute the value of ShouldRFP for e.g. a Document.
---- a/toolkit/components/resistfingerprinting/RFPTargetsDefault.inc
-+++ b/toolkit/components/resistfingerprinting/RFPTargetsDefault.inc
-@@ -13,6 +13,10 @@
- DESKTOP_DEFAULT(NavigatorHWConcurrencyTiered)
- DESKTOP_DEFAULT(MaxTouchPointsCollapse)
- DESKTOP_DEFAULT(IMEStyle)
-+DESKTOP_DEFAULT(FontFarbling)
-+DESKTOP_DEFAULT(AudioFarbling)
-+DESKTOP_DEFAULT(PluginFarbling)
-+DESKTOP_DEFAULT(HWConcurrencyFarbling)
- 
- #ifdef NIGHTLY_BUILD
- DESKTOP_DEFAULT(WebGLRendererConstant)
 --- a/toolkit/components/satchel/megalist/content/icons/cpm-fox-illustration.svg
 +++ b/toolkit/components/satchel/megalist/content/icons/cpm-fox-illustration.svg
 @@ -1,394 +1,12 @@
@@ -6268,25 +6362,6 @@
        resolveProviderReady(Promise.all(this.startupPromises));
  
        if (AppConstants.MOZ_CRASHREPORTER) {
---- a/toolkit/mozapps/update/UpdateService.sys.mjs
-+++ b/toolkit/mozapps/update/UpdateService.sys.mjs
-@@ -5498,6 +5498,16 @@
-       throw Components.Exception("", Cr.NS_ERROR_INVALID_ARG);
-     }
- 
-+    // Folio: Settings > Privacy and security > "Check for Folio updates". Off = no automatic checks at all;
-+    // "Check for updates" pressed by hand (a foreground check) still works.
-+    if (
-+      checkType == Ci.nsIUpdateChecker.BACKGROUND_CHECK &&
-+      !Services.prefs.getBoolPref("folio.updates.check", true)
-+    ) {
-+      LOG("CheckerService:getUpdateURL - automatic checks are off (folio.updates.check)");
-+      return null;
-+    }
-+
-     let url = Services.appinfo.updateURL;
-     let updatePin;
- 
 --- a/toolkit/mozapps/update/updater/moz.build
 +++ b/toolkit/mozapps/update/updater/moz.build
 @@ -108,8 +108,9 @@
@@ -6314,6 +6389,25 @@
  
      # Pick up nsWindowsRestart.cpp
      LOCAL_INCLUDES += [
+--- a/toolkit/mozapps/update/UpdateService.sys.mjs
++++ b/toolkit/mozapps/update/UpdateService.sys.mjs
+@@ -5498,6 +5498,16 @@
+       throw Components.Exception("", Cr.NS_ERROR_INVALID_ARG);
+     }
+ 
++    // Folio: Settings > Privacy and security > "Check for Folio updates". Off = no automatic checks at all;
++    // "Check for updates" pressed by hand (a foreground check) still works.
++    if (
++      checkType == Ci.nsIUpdateChecker.BACKGROUND_CHECK &&
++      !Services.prefs.getBoolPref("folio.updates.check", true)
++    ) {
++      LOG("CheckerService:getUpdateURL - automatic checks are off (folio.updates.check)");
++      return null;
++    }
++
+     let url = Services.appinfo.updateURL;
+     let updatePin;
+ 
 --- a/toolkit/themes/shared/aboutNetError.css
 +++ b/toolkit/themes/shared/aboutNetError.css
 @@ -346,3 +346,26 @@
