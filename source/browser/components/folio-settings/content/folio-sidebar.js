@@ -238,7 +238,7 @@ var FolioSidebar = {
   // "Folio has been updated" (2026-12-14, Sammy: Zen shows what changed after every update). Shown once per new build,
   // never on a first run. Newest release first; keep each list short and in users' words.
   WHATS_NEW: [
-    { build: "beta5.2", title: "0.5.2b" },  // the "Folio has been updated" card subtitle: RAISE THIS every release
+    { build: "beta5.3", title: "0.5.3b" },  // the "Folio has been updated" card subtitle: RAISE THIS every release
     { build: "beta5.1", title: "0.5.1b" },
     { build: "beta5", title: "0.5b" },
     { build: "beta4.2", title: "0.4.2b" },

@@ -785,7 +785,7 @@ function arcCard() {
 // Groups are separated in the nav like Zen's (main, Firefox-style, then extensions).
 const NAV_GROUPS = [
   ["looks", "tabs", "mods", "keys", "sounds", "ai", "sync", "search", "privacy", "passwords", "downloads", "tabsbrowsing", "perf"],
-  ["access", "languages", "perms", "about"],
+  ["access", "languages", "perms", "community", "about"],
   ["ext"],
 ];
 // A row that opens the matching page in Firefox's own settings.

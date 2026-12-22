@@ -44,7 +44,11 @@ export const FolioMods = {
   start() {
     if (this._ready) return this._ready;
     for (const p of [PREF_ALL, PREF_ON, PREF_PAL]) Services.prefs.addObserver(p, () => this._changed());
-    this._ready = this._load().then(() => this._changed());
+    this._ready = this._load().then(async () => {
+      // Quiet Tabs became a choice in Look and Feel (0.5.2b): left on as a mod it painted over "Boxes".
+      if (this._mods.has("quiet-tabs")) await this.remove("quiet-tabs");
+      this._changed();
+    });
     // once a day, and only for people who have a mod
     try { Cc["@mozilla.org/updates/timer-manager;1"].getService(Ci.nsIUpdateTimerManager).registerTimer("folio-mods-update", () => { if (this._mods.size) this.refresh().catch(e => console.warn("Folio Mods:", e.message)); }, 86400); } catch (e) {}
     return this._ready;
