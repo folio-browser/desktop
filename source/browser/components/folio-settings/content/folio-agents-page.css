@@ -32,6 +32,7 @@
 .adays { display: flex; gap: 3px; } .adays button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--text-3); font-size: 13px; cursor: pointer; } .adays button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); font-weight: 600; }
 .aremove { padding: 8px 4px; border: 0; background: none; color: var(--text-3) !important; font-size: 14px !important; cursor: pointer; } .aremove:hover { color: #ff8a8a !important; } .agents > .aremove { margin-top: 34px; }
 .aform { display: grid; gap: 16px; } .afield { display: grid; grid-template-columns: 190px minmax(0, 1fr); align-items: center; gap: 16px; } .afield:has(textarea) { align-items: start; } .afield > span { color: var(--text-2); } .afield .mseg { justify-self: start; }
+.abrain { display: grid; gap: 10px; } .abrain-off { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text-2); }
 .afolder { display: flex; align-items: center; gap: 12px; } .apath { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .alive, .amiss, .aask { margin: 18px 0; padding: 18px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); }
 .alive-head, .amiss { display: flex; align-items: center; gap: 12px; } .adot { width: 9px; height: 9px; border-radius: 50%; background: #d97757; flex: none; animation: adot 1.4s ease-in-out infinite; } @keyframes adot { 50% { opacity: .3; } }

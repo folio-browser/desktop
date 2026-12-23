@@ -77,6 +77,10 @@ const agentsUi = {
     for (const m of FolioAgents.models) brain.append(new Option(m.name + " (on this computer)", m.id));
     if (now && !FolioAgents.models.some(m => m.id === now)) brain.append(new Option(now.split("|").pop() + " (not running)", now));
     brain.value = now; brain.addEventListener("change", () => { a.brain = brain.value; FolioAgents.save(); });
+    // Folio only sees a model whose app is open, so say when none is (2026-12-23: "or only claude code?!")
+    const off = now ? !FolioAgents.models.some(m => m.id === now) : !!FolioAgents.claude && !FolioAgents.models.length;
+    const again = btn("mghost", "Look again", async () => { again.disabled = true; again.textContent = "Looking…"; await FolioAgents.findBrains(); this.sig = ""; this.sync(); });
+    const think = mk("div", "abrain", brain, FolioAgents.looked && off ? mk("div", "abrain-off", el("span", null, "Local AI: not running"), again) : null);
     const folder = mk("div", "afolder", el("span", "apath", a.folder ? a.folder.split(/[\\/]/).filter(Boolean).slice(-2).join(" / ") : "None yet"), btn("mghost", a.folder ? "Change" : "Choose folder", () => {
       const fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker); fp.init(window.browsingContext, "The folder with what to post", Ci.nsIFilePicker.modeGetFolder);
       fp.open(r => { if (r === Ci.nsIFilePicker.returnOK) { a.folder = fp.file.path; FolioAgents.save(); } }); }));
@@ -84,7 +88,7 @@ const agentsUi = {
     return [back, mk("div", "ahead", aLogo(a.kind), name), this.missing(), this.asks(), this.live(),
       el("h2", "mh", "Jobs"), mk("div", "ajobs", ...a.jobs.map(j => this.job(a, j)), btn("mghost aadd", "Add a job", () => { a.jobs.push({ id: "j" + Date.now().toString(36), task: "", on: false, days: [0, 1, 2, 3, 4, 5, 6], time: "10:00", last: 0 }); FolioAgents.save(); })),
       el("h2", "mh", "About the account"),
-      mk("div", "aform", a.kind === "custom" ? this.field("Website", this.text("input", a.site, v => { a.site = v; }, { type: "url" })) : null, this.field("Thinks with", brain), this.field("Signed in with", spaces), this.field("Folder with what to post", folder),
+      mk("div", "aform", a.kind === "custom" ? this.field("Website", this.text("input", a.site, v => { a.site = v; }, { type: "url" })) : null, this.field("Thinks with", think), this.field("Signed in with", spaces), this.field("Folder with what to post", folder),
         this.field("What it should know", this.text("textarea", a.about, v => { a.about = v; }, { rows: 4 })), mk("div", "afield", el("span", null, "Posting"), seg)),
       a.reports.length ? el("h2", "mh", "Reports") : null,
       a.reports.length ? mk("div", "areports", ...a.reports.slice(0, 10).map((r, i) => { const d = mk("details", "areport" + (r.ok ? "" : " bad"), mk("summary", null, el("strong", null, r.task), el("span", "asub", when(r.at))), el("p", null, r.text)); d.open = i === 0; return d; })) : null,

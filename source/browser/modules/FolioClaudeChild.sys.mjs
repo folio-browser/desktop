@@ -10,6 +10,8 @@
  *    value looks like a card number read as [hidden]. */
 
 const INTERACTIVE = new Set(["a", "button", "input", "select", "textarea", "summary", "details", "label", "option"]);
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, { setTimeout: "resource://gre/modules/Timer.sys.mjs" });
 const ROLE_OF_TAG = {
   a: "link", button: "button", select: "combobox", textarea: "textbox", summary: "button", img: "image",
   h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", nav: "navigation",
@@ -253,8 +255,12 @@ export class FolioClaudeChild extends JSWindowActorChild {
     if (/card.?num|cc.?num|cvv|cvc|csc|security.?code|otp|one.?time/i.test((el.name || "") + " " + (el.id || ""))) return true;
     return looksLikeCard(el.value);
   }
+  // One part of a home-made number or time box (Instagram's Hours, Minutes, AM PM). It keeps its value in aria-value*, not in .value.
+  spin(el) { return el.getAttribute("role") === "spinbutton" && el.type !== "number"; }
+  spinValue(el) { return clean(el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow") || el.value || el.textContent || ""); }
   value(el) {
     if (this.secret(el)) return el.value ? "[hidden]" : "";
+    if (this.spin(el)) return clip(this.guard(this.spinValue(el)), 80);
     if (el.localName === "select") return clip([...el.selectedOptions].map(o => o.textContent).join(", "), 80);
     if (el.localName === "input" && (el.type === "checkbox" || el.type === "radio")) return null;
     if ("value" in el && typeof el.value === "string") return clip(el.value, 200);
@@ -267,7 +273,7 @@ export class FolioClaudeChild extends JSWindowActorChild {
     if (INTERACTIVE.has(el.localName)) return !(el.localName === "a" && !el.hasAttribute("href")) && !(el.localName === "input" && el.type === "hidden");
     if (el.isContentEditable && el === this.editRoot(el)) return true;
     const r = el.getAttribute("role");
-    if (r && /^(button|link|checkbox|radio|tab|menuitem|option|switch|textbox|combobox|searchbox|slider|treeitem)/.test(r)) return true;
+    if (r && /^(button|link|checkbox|radio|tab|menuitem|option|switch|textbox|combobox|searchbox|slider|spinbutton|treeitem)/.test(r)) return true;
     if (el.hasAttribute("onclick") || el.tabIndex >= 0 && el.localName !== "div" && el.localName !== "span") return true;
     if (el.tabIndex >= 0 && (el.localName === "div" || el.localName === "span") && this.win.getComputedStyle(el).cursor === "pointer") return true;
     return false;
@@ -448,6 +454,57 @@ export class FolioClaudeChild extends JSWindowActorChild {
     for (const mk of held.reverse()) tip.keyup(new this.win.KeyboardEvent("", { key: mk, code: mk + "Left", keyCode: MODCODE[mk] }));
   }
 
+  /** One key press, seen by the page exactly once. The engine often hands the key to the page and THEN throws (it can't look up
+   *  editing shortcuts from here), so an error alone doesn't mean the key was lost: sending it again moved Instagram's hour by two
+   *  (2026-12-23). Watch for the key itself, and only send what the page hasn't had. */
+  press(name, mods = []) {
+    const seen = { keydown: null, keyup: null }, held = new Map();
+    const watch = (e) => {
+      if (e.key === name) seen[e.type] ||= e;
+      else if (/^(Control|Shift|Alt|Meta)$/.test(e.key)) { if (e.type === "keydown") held.set(e.key, e.code); else held.delete(e.key); }
+    };
+    for (const t of ["keydown", "keyup"]) this.win.addEventListener(t, watch, { capture: true, mozSystemGroup: true });
+    try { this.key(this.tip(), name, mods); }
+    catch (e) {
+      const at = () => this.doc.activeElement || this.doc.body;
+      const t = at(), has = (...n) => mods.some(m => n.includes(m.toLowerCase()));
+      const init = { key: name, code: /^\d$/.test(name) ? "Digit" + name : /^[a-z]$/i.test(name) ? "Key" + name.toUpperCase() : name,
+        keyCode: KEYCODE[name] ?? (name.length === 1 ? name.toUpperCase().charCodeAt(0) : 0), bubbles: true, cancelable: true, composed: true,
+        ctrlKey: has("ctrl", "control"), shiftKey: has("shift"), altKey: has("alt"), metaKey: has("meta", "cmd") };
+      const go = seen.keydown ? !seen.keydown.defaultPrevented : t.dispatchEvent(new this.win.KeyboardEvent("keydown", init));
+      if (!seen.keyup) at().dispatchEvent(new this.win.KeyboardEvent("keyup", init));
+      for (const [key, code] of [...held]) at().dispatchEvent(new this.win.KeyboardEvent("keyup", { key, code, keyCode: MODCODE[key], bubbles: true, cancelable: true, composed: true }));
+      if (go && name === "Enter" && t.form) t.form.requestSubmit();
+    } finally {
+      for (const t of ["keydown", "keyup"]) this.win.removeEventListener(t, watch, { capture: true, mozSystemGroup: true });
+    }
+  }
+  /** Sets one part of a home-made time box the way a person does: type it, and if the box doesn't take that, step with the arrows.
+   *  Says ok only when the box itself shows the wanted value (2026-12-23: an Instagram post stayed on the wrong time). */
+  async setSpin(el, ref, text) {
+    const wait = () => new Promise(r => lazy.setTimeout(r, 40)); // not the page's own timer: a background tab slows that to a second or more
+    const want = clean(String(text ?? "")).toLowerCase(), num = /^\d+$/.test(want);
+    const now = () => this.spinValue(el);
+    const there = () => { const v = now().toLowerCase(); return num ? /^\d+$/.test(v) && +v === +want : v === want; };
+    const [min, max] = ["aria-valuemin", "aria-valuemax"].map(a => el.hasAttribute(a) ? +el.getAttribute(a) : NaN);
+    if (!want) return { ok: false, error: `${ref}: say which value. It shows "${now()}".` };
+    if (num && (+want < min || +want > max)) return { ok: false, error: `${ref} goes from ${min} to ${max}, so ${want} doesn't fit. It shows "${now()}". An afternoon hour goes in as 1 to 12, with PM in its own box.` };
+    if (!there()) {
+      el.focus();
+      const mine = () => this.doc.activeElement === el;
+      for (const c of num ? String(+want) : want) { if (!mine()) break; this.press(c); await wait(); } // a full box hands the focus to the next one
+      for (let i = 0, last = null; i < 61 && el.isConnected && !there(); i++) {
+        if (!mine()) el.focus();
+        const v = now(); if (v === last) break; // the arrows do nothing here
+        last = v;
+        this.press(num && /^\d+$/.test(v) && +v > +want ? "ArrowDown" : "ArrowUp"); await wait();
+      }
+      // some boxes only tell the page when they are left
+      el.blur(); await wait();
+    }
+    return there() ? { ok: true, value: now() } : { ok: false, error: `${ref} still shows "${now()}", not "${text}". Click it and use press_key (digits, ArrowUp, ArrowDown), then read the page again.` };
+  }
+
   async act({ kind, ref, text, key, mods, clear, submit, dx, dy, value, x, y }) {
     const settle = () => new Promise(r => this.win.setTimeout(r, 60));
     if (kind === "scroll") {
@@ -458,17 +515,7 @@ export class FolioClaudeChild extends JSWindowActorChild {
     if (kind === "key") {
       for (const k of String(key).split(" ").filter(Boolean)) {
         const parts = k.split("+");
-        const name = parts.pop();
-        try { this.key(this.tip(), name, parts.concat(mods || [])); }
-        catch (e) {
-          // background tab: the keyboard can't reach it; deliver the key to the focused element directly
-          const t = this.doc.activeElement || this.doc.body;
-          const init = { key: name, code: name, keyCode: KEYCODE[name] ?? 0, bubbles: true, cancelable: true,
-            ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), altKey: parts.includes("alt"), metaKey: parts.includes("meta") };
-          const go = t.dispatchEvent(new this.win.KeyboardEvent("keydown", init));
-          t.dispatchEvent(new this.win.KeyboardEvent("keyup", init));
-          if (go && name === "Enter" && t.form) t.form.requestSubmit();
-        }
+        this.press(parts.pop(), parts.concat(mods || []));
       }
       await settle();
       return { ok: true };
@@ -505,6 +552,13 @@ export class FolioClaudeChild extends JSWindowActorChild {
       el.dispatchEvent(new this.win.Event("change", { bubbles: true }));
       return { ok: true, value: clean(opt.textContent) };
     }
+    if (kind === "type" && this.spin(el)) {
+      const { x: cx, y: cy } = this.center(el), blocked = this.hitCheck(el, cx, cy);
+      if (blocked) return { ok: false, error: `can't type into ${ref}: it is ${blocked}.` };
+      this.mouse("mousedown", cx, cy); this.mouse("mouseup", cx, cy);
+      const r = await this.setSpin(el, ref, text);
+      return r.ok ? { ...r, at: [cx, cy] } : r;
+    }
     if (kind === "type") {
       if (!this.writable(el)) return { ok: false, error: `${ref} is not a text field. Nothing was pressed.` };
       const { x: cx, y: cy } = this.center(el);
@@ -538,15 +592,7 @@ export class FolioClaudeChild extends JSWindowActorChild {
       } else {
         return { ok: false, error: `${ref} is not a text field` };
       }
-      if (submit) {
-        let sent = false;
-        try { const tip = this.tip(); this.key(tip, "Enter"); sent = true; } catch (e) {}
-        if (!sent) {
-          // background tab: no keyboard focus, so submit the way Enter would
-          this.win.document.activeElement?.dispatchEvent(new this.win.KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-          if (el.form) el.form.requestSubmit();
-        }
-      }
+      if (submit) this.press("Enter"); // once: this used to send Enter twice to pages that don't cancel it
       await settle();
       return { ok: true, at, value: this.secret(el) ? "[hidden]" : clip(this.value(el) ?? "", 200) };
     }
