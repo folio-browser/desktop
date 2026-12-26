@@ -1,0 +1,53 @@
+name: Fedora 45 RPM
+
+on:
+  push:
+    branches: [main, 'feat/fedora-rpm-packaging']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:45
+      options: --user root
+    env:
+      FOLIO_BUILD_DIR: /root/folio-dev
+      MOZ_MAKE_FLAGS: -j2
+      MOZ_PARALLEL_BUILD: '2'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: scripts/fedora/setup.sh
+
+      - name: Prepare Firefox source and apply Folio
+        run: scripts/fedora/prepare.sh
+
+      - name: Build Folio with mach
+        run: |
+          sed -i 's/-j6/-j2/g; s/MOZ_PARALLEL_BUILD=6/MOZ_PARALLEL_BUILD=2/g' mozconfig || true
+          sed -i 's/-j6/-j2/g; s/MOZ_PARALLEL_BUILD=6/MOZ_PARALLEL_BUILD=2/g' "$FOLIO_BUILD_DIR/src/firefox-$(cat build/BASE)/mozconfig"
+          scripts/fedora/build.sh build
+
+      - name: Package with mach
+        run: scripts/fedora/package.sh
+
+      - name: Build RPM
+        run: packaging/rpm/build-rpm.sh
+
+      - name: Validate RPM
+        run: |
+          RPM=$(find "$FOLIO_BUILD_DIR/packages" -name 'folio-*.rpm' | head -1)
+          rpm -qpl "$RPM"
+          rpm -qpR "$RPM"
+          rpmlint "$RPM"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: folio-fedora45-x86_64
+          path: |
+            ${{ env.FOLIO_BUILD_DIR }}/packages/*.rpm
+            ${{ env.FOLIO_BUILD_DIR }}/packages/*.sha256

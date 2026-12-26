@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.folio_browser.Folio</id>
+  <name>Folio</name>
+  <summary>Firefox-based browser with sidebar, spaces, and wallpaper theming</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0 AND GPL-3.0-or-later AND MIT</project_license>
+  <description>
+    <p>Folio Browser is a Firefox-based browser featuring a sidebar, spaces,
+    a built-in ad blocker, split view, and wallpaper-derived theming.</p>
+  </description>
+  <launchable type="desktop-id">io.github.folio_browser.Folio.desktop</launchable>
+  <url type="homepage">https://folio-browser.github.io/</url>
+  <url type="bugtracker">https://github.com/folio-browser/desktop/issues</url>
+  <provides>
+    <binary>folio</binary>
+  </provides>
+  <releases>
+    <release version="162.0.1" date="2026-12-26"/>
+  </releases>
+</component>
