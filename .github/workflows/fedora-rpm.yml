@@ -28,12 +28,26 @@ jobs:
 
       - name: Build Folio with mach
         run: |
-          sed -i 's/-j6/-j2/g; s/MOZ_PARALLEL_BUILD=6/MOZ_PARALLEL_BUILD=2/g' mozconfig || true
-          sed -i 's/-j6/-j2/g; s/MOZ_PARALLEL_BUILD=6/MOZ_PARALLEL_BUILD=2/g' "$FOLIO_BUILD_DIR/src/firefox-$(cat build/BASE)/mozconfig"
           scripts/fedora/build.sh build
 
       - name: Package with mach
         run: scripts/fedora/package.sh
+
+      - name: Verify packaged Folio CSS
+        run: |
+          python3 - <<'PY'
+          import tarfile, zipfile, io, glob, os
+          pkg=os.environ['FOLIO_BUILD_DIR']+'/packages'
+          tar_path=max(glob.glob(pkg+'/*.tar.xz'))
+          tar=tarfile.open(tar_path,'r:xz')
+          for name in ['firefox/browser/omni.ja']:
+              data=tar.extractfile(name).read()
+              z=zipfile.ZipFile(io.BytesIO(data))
+              css=z.read('chrome/browser/skin/classic/browser/browser-shared.css').decode('utf-8','replace')
+              for needle in ['#folio-sidebar','.folio-ess-icon','#folio-space-badge']:
+                  assert needle in css, needle
+              print('ok', len(css.splitlines()), 'lines')
+          PY
 
       - name: Build RPM
         run: packaging/rpm/build-rpm.sh
@@ -49,5 +63,5 @@ jobs:
         with:
           name: folio-fedora45-x86_64
           path: |
-            ${{ env.FOLIO_BUILD_DIR }}/packages/*.rpm
-            ${{ env.FOLIO_BUILD_DIR }}/packages/*.sha256
+            ${{ env.FOLIO_BUILD_DIR }}/packages/folio-*.rpm
+            ${{ env.FOLIO_BUILD_DIR }}/packages/folio-*.rpm.sha256

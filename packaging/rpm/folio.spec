@@ -3,7 +3,7 @@
 
 Name:           folio
 Version:        162.0.1
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Firefox-based browser with a sidebar and spaces
 License:        MPL-2.0 AND GPL-3.0-or-later AND MIT
 URL:            https://github.com/folio-browser/desktop
@@ -91,5 +91,8 @@ fi
 %{_datadir}/icons/hicolor/*/apps/%{name}.*
 
 %changelog
+* Sat Dec 26 2026 Folio Fedora Packaging <folio@localhost> - 162.0.1-2
+- Fix missing Folio browser-shared.css in packaged omni.ja; restore full stylesheet and add CSS integrity checks.
+
 * Sat Dec 26 2026 Folio Fedora Packaging <folio@localhost> - 162.0.1-1
 - Native Fedora 45 x86_64 package built from Folio on Firefox 162.0.1.

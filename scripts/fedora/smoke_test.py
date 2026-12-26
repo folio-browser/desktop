@@ -58,8 +58,65 @@ def run_tests(client):
         if (!sb) return {present: false};
         const r = sb.getBoundingClientRect();
         const s = getComputedStyle(sb);
+        const root = getComputedStyle(document.documentElement);
         return {present: true, visible: r.width > 0 && r.height > 0 && s.display !== 'none',
-                width: Math.round(r.width), height: Math.round(r.height)};
+                width: Math.round(r.width), height: Math.round(r.height),
+                left: Math.round(r.left),
+                sidebarWidthVar: root.getPropertyValue('--folio-sidebar-width').trim(),
+                frameVar: root.getPropertyValue('--folio-frame').trim(),
+                accentVar: root.getPropertyValue('--folio-accent').trim()};
+        """
+    )
+
+    results["visual"] = client.execute_script(
+        """
+        const q = (s) => document.querySelector(s);
+        const qa = (s) => Array.from(document.querySelectorAll(s));
+        const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return {w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top)}; };
+        const visible = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'collapse'; };
+        const tabsToolbar = q('#TabsToolbar');
+        const nav = q('#nav-bar');
+        const urlbar = q('#urlbar');
+        const sidebar = q('#folio-sidebar');
+        const titlebar = q('#titlebar');
+        const spaceBadge = q('#folio-space-badge');
+        const spaces = qa('#folio-spaces button,.folio-space-tab,.folio-space');
+        const essIcons = qa('.folio-ess-icon');
+        const sideTabIcons = qa('.folio-side-tab-icon');
+        const sideTabImages = qa('.folio-side-tab-icon img, .folio-side-tab-icon svg, .folio-side-tab-icon image');
+        const navRect = rect(nav);
+        const sbRect = rect(sidebar);
+        const titleRect = rect(titlebar);
+        const tabsRect = rect(tabsToolbar);
+        return {
+          tabsToolbarVisible: visible(tabsToolbar),
+          tabsToolbarDisplay: tabsToolbar ? getComputedStyle(tabsToolbar).display : null,
+          tabsToolbarRect: tabsRect,
+          navVisible: visible(nav),
+          navRect,
+          urlbarVisible: visible(urlbar),
+          urlbarRect: rect(urlbar),
+          sidebarRect: sbRect,
+          titlebarRect: titleRect,
+          sidebarOverlapsContent: !!(sbRect && navRect && Math.abs(sbRect.x - navRect.x) < 2 && sbRect.w > 100),
+          navInsideSidebar: !!(sbRect && navRect && navRect.x >= sbRect.x - 2 && (navRect.x + navRect.w) <= (sbRect.x + sbRect.w + 2)),
+          spaceBadgePresent: !!spaceBadge,
+          spacesCount: spaces.length,
+          essentialsCount: essIcons.length,
+          essentialIconSizes: essIcons.slice(0,8).map(rect),
+          sideTabIconCount: sideTabIcons.length,
+          sideTabImageSizes: sideTabImages.slice(0,8).map(rect),
+          folioStylesPresent: (() => {
+            const sheets = Array.from(document.styleSheets || []);
+            return sheets.some(s => { try { return (s.href||'').includes('browser-shared') || Array.from(s.cssRules||[]).some(r => (r.cssText||'').includes('#folio-sidebar')); } catch(e) { return false; }});
+          })(),
+          folioSidebarRule: !!document.getElementById('folio-sidebar'),
+          rootVars: {
+            frame: getComputedStyle(document.documentElement).getPropertyValue('--folio-frame').trim(),
+            accent: getComputedStyle(document.documentElement).getPropertyValue('--folio-accent').trim(),
+            tint: getComputedStyle(document.documentElement).getPropertyValue('--folio-tint').trim(),
+          },
+        };
         """
     )
 
@@ -67,8 +124,10 @@ def run_tests(client):
         """
         const el = document.getElementById('folio-spaces');
         if (!el) return {present: false};
-        return {present: true, count: el.querySelectorAll('button').length,
-                visible: el.getBoundingClientRect().height > 0};
+        const buttons = Array.from(el.querySelectorAll('button'));
+        return {present: true, count: buttons.length,
+                visible: el.getBoundingClientRect().height > 0,
+                classes: buttons.map(b => b.className)};
         """
     )
 
@@ -225,14 +284,20 @@ def main():
             except subprocess.TimeoutExpired:
                 os.killpg(os.getpgid(proc.pid), 9)
 
+    v = results.get("visual", {})
     checks = {
         "startup": results.get("windowAlive", False),
         "tabs": results.get("tabs", {}).get("after", 0) > results.get("tabs", {}).get("before", 0),
         "settings": results.get("settings", {}).get("url") == "about:folio"
         and results.get("settings", {}).get("hasFolio", False),
         "sidebar": results.get("sidebar", {}).get("visible", False),
-        "spaces": results.get("spaces", {}).get("present", False)
-        and results.get("spaces", {}).get("count", 0) > 0,
+        "spaces": results.get("spaces", {}).get("present", False) and results.get("spaces", {}).get("visible", False),
+        "folio_css_loaded": v.get("folioStylesPresent", False) or bool(results.get("sidebar", {}).get("accentVar")) or bool(v.get("rootVars",{}).get("accent")),
+        "native_tabs_hidden": not v.get("tabsToolbarVisible", True),
+        "nav_inside_sidebar": bool(v.get("navInsideSidebar")),
+        "sidebar_has_width": (results.get("sidebar", {}).get("width") or 0) >= 180,
+        "space_badge_present": bool(v.get("spaceBadgePresent") or v.get("spacesCount", 0) > 0 or results.get("spaces",{}).get("present")),
+        "icon_sizes_reasonable": (lambda sizes: (not sizes) or all(8 <= s.get("w", 0) <= 48 and 8 <= s.get("h", 0) <= 48 for s in sizes))(v.get("essentialIconSizes") or v.get("sideTabImageSizes") or []),
         "webgl": results.get("webgl", {}).get("available", False),
         "gpu": results.get("webgl", {}).get("available", False)
         and not results.get("gpu", {}).get("webrenderSoftware", True)
