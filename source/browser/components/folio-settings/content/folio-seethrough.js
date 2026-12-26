@@ -21,7 +21,21 @@
   // Can the OS blur behind the window? Windows needs 11 (build 22621+, Mica/Acrylic) AND "Transparency effects" on.
   // Otherwise a see-through window is a half-invisible one, so Folio stays solid and says why in Settings.
   function osBlurOk() {
-    if (AppConstants.platform !== "win") return true;
+    if (AppConstants.platform !== "win") {
+      // Linux/macOS: only enable real transparency when the compositor is known to blur behind windows.
+      // GNOME/Mutter does not blur; forcing alpha makes the whole window see-through on Wayland/X11.
+      if (AppConstants.platform === "linux") {
+        try { if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return false; } catch (e) {}
+        const desk = (Services.env.get("XDG_CURRENT_DESKTOP") || "").toLowerCase();
+        const session = (Services.env.get("XDG_SESSION_DESKTOP") || "").toLowerCase();
+        const has = (s) => desk.includes(s) || session.includes(s);
+        // Known blur-capable desktops/compositors; GNOME is intentionally excluded.
+        if (has("kde") || has("plasma") || has("hyprland") || has("sway") || has("river") || has("wayfire")) return true;
+        // Allow explicit opt-in for other blur-capable setups.
+        return prefs.getBoolPref("folio.seethrough.linux_force", false);
+      }
+      return true;
+    }
     try {
       if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return false;
       // Windows build number ("19045" on Windows 10, "22631" on 11) is the "build" property. ("kernel_version" exists only on

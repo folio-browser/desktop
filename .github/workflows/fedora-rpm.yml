@@ -1,0 +1,67 @@
+name: Fedora 45 RPM
+
+on:
+  push:
+    branches: [main, 'feat/fedora-rpm-packaging']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:45
+      options: --user root
+    env:
+      FOLIO_BUILD_DIR: /root/folio-dev
+      MOZ_MAKE_FLAGS: -j2
+      MOZ_PARALLEL_BUILD: '2'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: scripts/fedora/setup.sh
+
+      - name: Prepare Firefox source and apply Folio
+        run: scripts/fedora/prepare.sh
+
+      - name: Build Folio with mach
+        run: |
+          scripts/fedora/build.sh build
+
+      - name: Package with mach
+        run: scripts/fedora/package.sh
+
+      - name: Verify packaged Folio CSS
+        run: |
+          python3 - <<'PY'
+          import tarfile, zipfile, io, glob, os
+          pkg=os.environ['FOLIO_BUILD_DIR']+'/packages'
+          tar_path=max(glob.glob(pkg+'/*.tar.xz'))
+          tar=tarfile.open(tar_path,'r:xz')
+          for name in ['firefox/browser/omni.ja']:
+              data=tar.extractfile(name).read()
+              z=zipfile.ZipFile(io.BytesIO(data))
+              css=z.read('chrome/browser/skin/classic/browser/browser-shared.css').decode('utf-8','replace')
+              for needle in ['#folio-sidebar','.folio-ess-icon','#folio-space-badge']:
+                  assert needle in css, needle
+              print('ok', len(css.splitlines()), 'lines')
+          PY
+
+      - name: Build RPM
+        run: packaging/rpm/build-rpm.sh
+
+      - name: Validate RPM
+        run: |
+          RPM=$(find "$FOLIO_BUILD_DIR/packages" -name 'folio-*.rpm' | head -1)
+          rpm -qpl "$RPM"
+          rpm -qpR "$RPM"
+          rpmlint "$RPM"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: folio-fedora45-x86_64
+          path: |
+            ${{ env.FOLIO_BUILD_DIR }}/packages/folio-*.rpm
+            ${{ env.FOLIO_BUILD_DIR }}/packages/folio-*.rpm.sha256

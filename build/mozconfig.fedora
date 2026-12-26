@@ -1,0 +1,37 @@
+# Folio Browser - portable Fedora Linux development mozconfig
+# Base Firefox version is in build/BASE (currently 162.0.1).
+# All paths are relative to the workspace so this file works on any Fedora machine.
+
+ac_add_options --enable-application=browser
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../obj-162
+
+# Follow the upstream release/debug defaults: no release optimizations, no PGO,
+# no cross-LTO. This keeps the initial build fast and avoids multi-GB link peaks.
+ac_add_options --disable-release
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-tests
+ac_add_options --disable-crashreporter
+
+# Production auto-updates are disabled for local development builds.
+# (Folio's MAR channel identity is preserved in the source for release builds.)
+ac_add_options --disable-updater
+
+# Folio branding and application identity.
+ac_add_options --with-branding=browser/branding/folio
+export MOZ_APP_REMOTINGNAME=folio
+
+# Fedora installs libclang.so in /usr/lib64 instead of clang's own lib dir.
+ac_add_options --with-libclang-path=/usr/lib64
+
+# WASI SDK (RLBox wasm sandboxing). Install with scripts/fedora/setup.sh.
+# WASI SDK 34.0 ships clang 23.1, matching Fedora 45's clang 23 and Rust 1.100 LLVM 23.
+export FOLIO_BUILD_DIR="${FOLIO_BUILD_DIR:-$HOME/folio-dev}"
+export FOLIO_WASI_SDK="${FOLIO_WASI_SDK:-$FOLIO_BUILD_DIR/wasi/wasi-sdk-34.0-x86_64-linux}"
+ac_add_options --with-wasi-sysroot=$FOLIO_WASI_SDK/share/wasi-sysroot
+# Fedora's clang lacks the wasm32 compiler-rt builtins; the WASI SDK ships them.
+export WASM_CC=$FOLIO_WASI_SDK/bin/clang
+export WASM_CXX=$FOLIO_WASI_SDK/bin/clang++
+
+# Build parallelism scaled for available RAM (~5 GiB RAM per compile job on a 31 GiB machine).
+mk_add_options MOZ_MAKE_FLAGS="-j${MOZ_PARALLEL_BUILD:-6}"
+export MOZ_PARALLEL_BUILD="${MOZ_PARALLEL_BUILD:-6}"
