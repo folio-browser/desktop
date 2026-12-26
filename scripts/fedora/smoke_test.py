@@ -187,6 +187,40 @@ def run_tests(client):
         """
     )
 
+    results["transparency"] = client.execute_script(
+        """
+        const root = document.documentElement;
+        const cs = (s) => { const el = document.querySelector(s); return el ? getComputedStyle(el) : null; };
+        const bg = (s) => { const c = cs(s); return c ? c.backgroundColor : null; };
+        const rgba = (v) => {
+          if (!v) return null;
+          const m = v.match(/rgba?\(([^)]+)\)/);
+          if (!m) return v;
+          const parts = m[1].split(',').map(x=>parseFloat(x.trim()));
+          return {r:parts[0], g:parts[1], b:parts[2], a: parts.length>3 ? parts[3] : 1};
+        };
+        const isOpaque = (v) => { const c=rgba(v); return !!c && c.a >= 1; };
+        return {
+          seethroughPref: Services.prefs.getBoolPref('folio.seethrough', false),
+          seethroughActive: Services.prefs.getBoolPref('folio.seethrough.active', false),
+          allowTransparentBrowser: Services.prefs.getBoolPref('browser.tabs.allow_transparent_browser', false),
+          rootSeethroughAttr: root.hasAttribute('folio-seethrough'),
+          rootLight: root.hasAttribute('folio-light'),
+          browserBg: bg('#browser'),
+          appcontentBg: bg('#appcontent'),
+          sidebarBg: bg('#folio-sidebar'),
+          navBg: bg('#nav-bar'),
+          toolboxBg: bg('#navigator-toolbox'),
+          tabpanelsBg: bg('#tabbrowser-tabpanels'),
+          browserOpaque: isOpaque(bg('#browser')),
+          appcontentOpaque: isOpaque(bg('#appcontent')),
+          sidebarOpaque: isOpaque(bg('#folio-sidebar')) || (()=>{const c=rgba(bg('#folio-sidebar')); return !!c && c.a > 0;})(),
+          rootFrame: getComputedStyle(root).getPropertyValue('--folio-frame').trim(),
+          env: {xdg: Services.env.get('XDG_CURRENT_DESKTOP') || '', wayland: Services.env.get('WAYLAND_DISPLAY') || '', session: Services.env.get('XDG_SESSION_TYPE') || ''},
+        };
+        """
+    )
+
     client.execute_async_script(
         """
         const done = arguments[arguments.length - 1];
@@ -305,6 +339,8 @@ def main():
             "nvidia" in str(results.get("webgl", {}).get("renderer", "")).lower()
             or "angle" in str(results.get("webgl", {}).get("renderer", "")).lower()
         ),
+        "transparency_off_default": (not results.get("transparency", {}).get("seethroughPref", True)) and (not results.get("transparency", {}).get("seethroughActive", True)) and (not results.get("transparency", {}).get("allowTransparentBrowser", True)),
+        "window_background_opaque": bool(results.get("transparency", {}).get("browserOpaque")) or bool(results.get("transparency", {}).get("appcontentOpaque")) or (not results.get("transparency", {}).get("rootSeethroughAttr", True)),
     }
     results["checks"] = checks
     results["passed"] = all(checks.values())

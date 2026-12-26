@@ -159,11 +159,9 @@
 +// Windows starts solid (2026-12-14, measured on a real Windows 11 runner): Windows' acrylic glass is LIGHT on a light
 +// desktop, while websites are switched to dark under the glass, so YouTube & co. showed pale text on a light frost.
 +// Solid looks right on every desktop; see-through stays one switch away in Settings (with a dark floor, folio-seethrough.js).
-+#ifdef XP_WIN
++// Default off: Linux GNOME/Wayland (and Windows without blur) cannot blur behind the window, so default-on transparency
++// exposes the desktop behind Folio. Users on blur-capable compositors (KDE/Hyprland) can enable it in Settings.
 +pref("folio.seethrough", false);
-+#else
-+pref("folio.seethrough", true);
-+#endif
 +pref("folio.seethrough.active", false);  // effective state, set by folio-seethrough.js (switch AND the OS can blur)
 +pref("folio.seethrough.sidebar", 15);  // window tint opacity, percent
 +pref("folio.seethrough.page", 15);     // page card total opacity, percent (never below the sidebar's)
