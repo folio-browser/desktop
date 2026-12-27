@@ -133,7 +133,11 @@ This repository holds **Folio's changes**, not all of Firefox:
 `build/rebase.sh` and `build/release.sh` automate this when moving Folio onto a new Firefox release; change the paths at the
 top of each script for your machine.
 
-## Made by one person
+## Contributors
+
+- Sanjai M S — UI fixes and testing.
+
+## About Folio
 
 No company, no ads, no investors. If Folio made your browser feel like home, you can
 [help keep it going on Ko-fi](https://ko-fi.com/sammynashed) ♥. Bugs and ideas are welcome in

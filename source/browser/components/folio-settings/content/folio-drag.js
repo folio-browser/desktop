@@ -621,10 +621,39 @@
     return u === "about:newtab" || u === "about:home" || u === "about:blank" || u.startsWith("about:folio-newtab") || u.startsWith("chrome://browser/content/folio-settings/folio-newtab");
   }
 
+  // The engine menu is a separate XUL popup. Its panel-list scrolls, so fit
+  // whole rows below the floating bar, including headings and separators.
+  function fitSearchMenu(list) {
+    if (!floating || !list?.hasAttribute("open")) return;
+    const panel = list.parentElement;
+    const bounds = list.getBoundingClientRect();
+    const popup = panel.state === "open" && panel.getOuterScreenRect();
+    const top = popup?.height ? popup.top - window.mozInnerScreenY : gURLBar.getBoundingClientRect().bottom;
+    const available = window.innerHeight - top - 10;
+    const padding = parseFloat(getComputedStyle(list).paddingBottom);
+    let height = 0;
+    for (const item of list.querySelectorAll("panel-item")) {
+      const row = item.getBoundingClientRect();
+      if (!row.height) continue;
+      const end = Math.ceil(row.bottom - bounds.top + list.scrollTop + padding);
+      if (end > available) break;
+      height = end;
+    }
+    list.style.maxHeight = height ? height + "px" : "";
+  }
+
   function init() {
     const bar = window.gURLBar;
     if (!bar || bar.folioFloat) return;
     bar.folioFloat = true;
+
+    const menu = bar.querySelector(".searchmode-switcher-panel-list");
+    if (menu) {
+      const fit = () => fitSearchMenu(menu);
+      menu.addEventListener("rebuild", fit);
+      menu.parentElement.addEventListener("popupshown", fit);
+      menu.addEventListener("hidden", () => { menu.style.maxHeight = ""; });
+    }
 
     // Ctrl+L, Alt+D, F6 (and Folio's own "Open location") all go through openLocation().
     const origOpenLocation = window.openLocation;
@@ -675,7 +704,7 @@
         const a = document.activeElement;
         if (a && bar.contains(a)) return;
         if (bar.view?.isOpen && bar.view.panel?.contains(document.activeElement)) return;
-        if (document.querySelector("#urlbar-searchmode-switcher[open], .searchmode-switcher-popup[panelopen]")) return;
+        if (menu?.open) return;
         close();
       }, 0);
     });
@@ -691,7 +720,11 @@
       // A new tab page focuses the bar before the switch is done, so the focus check above saw the old page.
       setTimeout(() => { if (mode() === "always" && !floating && bar.focused && isNewTabPage()) open("page"); }, 0);
     });
-    window.addEventListener("resize", () => { if (floating) place(); });
+    window.addEventListener("resize", () => {
+      if (!floating) return;
+      place();
+      fitSearchMenu(menu);
+    });
     Services.prefs.addObserver(MODE, onPref);
     window.addEventListener("unload", () => Services.prefs.removeObserver(MODE, onPref), { once: true });
   }

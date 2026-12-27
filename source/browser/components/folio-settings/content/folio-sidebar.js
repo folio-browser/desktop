@@ -20,7 +20,9 @@ var FolioSidebar = {
 
   apply() {
     const hidden = Services.prefs.getBoolPref(this.PREF, false);
-    const icons = Services.prefs.getBoolPref(this.ICONS_PREF, false);
+    // The space form needs a full sidebar in this window only. Keep the user's layout prefs intact.
+    const spaceForm = this.current === "create";
+    const icons = !spaceForm && Services.prefs.getBoolPref(this.ICONS_PREF, false);
     const side = document.getElementById("folio-sidebar");
     if (side) side.style.width = (icons ? this.ICON_WIDTH : Services.prefs.getIntPref(this.WIDTH_PREF, 260)) + "px";
     document.documentElement.toggleAttribute("folio-sidebar-icons", icons);
@@ -28,10 +30,10 @@ var FolioSidebar = {
     if (this._hidden === undefined) {
       // First call (window opening): no animation.
       this._hidden = hidden;
-      document.documentElement.toggleAttribute("folio-sidebar-hidden", hidden);
     } else if (!this._anim && hidden !== this._hidden) {
       this.setHidden(hidden); // changed from elsewhere (settings page, layout choice): slide too
     }
+    if (!this._anim) document.documentElement.toggleAttribute("folio-sidebar-hidden", hidden && !spaceForm);
   },
 
   // Slide the sidebar open or closed (about 190 ms, fast start and soft landing). The state lives in memory, so a key
@@ -83,7 +85,7 @@ var FolioSidebar = {
     anim.onfinish = () => {
       if (this._anim !== anim) return;
       this._anim = null;
-      root.toggleAttribute("folio-sidebar-hidden", hide);
+      root.toggleAttribute("folio-sidebar-hidden", hide && this.current !== "create");
       anim.cancel();
       root.removeAttribute("folio-sidebar-animating");
       if (hide) this._commit(true);
@@ -101,7 +103,7 @@ var FolioSidebar = {
     const side = document.getElementById("folio-sidebar");
     if (!handle || !side) return;
     handle.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || this.current === "create") return;
       e.preventDefault();
       handle.setPointerCapture(e.pointerId);
       const startX = e.clientX;
@@ -1288,6 +1290,7 @@ var FolioSidebar = {
     const editing = !!space;
     this.closeView();
     this.current = "create";
+    this.apply();
     document.getElementById("folio-sidebar-tabs").hidden = true;
     const view = document.getElementById("folio-sidebar-view");
     view.hidden = false;
@@ -1339,7 +1342,12 @@ var FolioSidebar = {
 
     const leave = (then) => {
       [...parts].reverse().forEach((p, i) => { p.classList.remove("folio-rise-in"); p.style.animationDelay = (i * 30) + "ms"; p.classList.add("folio-rise-out"); });
-      setTimeout(() => { look.dispose(); this.closeView(); then?.(); }, 300 + parts.length * 30);
+      setTimeout(() => {
+        look.dispose();
+        // A different view may have replaced this form during its exit animation.
+        if (form.parentNode === view) this.closeView();
+        then?.();
+      }, 300 + parts.length * 30);
     };
     cancel.addEventListener("click", () => { leave(); this.gcWallpapers(made); });
     const submit = () => {
@@ -2710,7 +2718,9 @@ FolioSidebar.closeView = function (animate = false) {
   // A close already sliding out finishes at once (a new view, or a second close, must not wait for it).
   if (this._viewOut) { const a = this._viewOut; this._viewOut = null; a.cancel(); }
   const wasOpen = this.current && !view.hidden;
+  const wasSpaceForm = this.current === "create";
   this.current = null;
+  if (wasSpaceForm) this.apply();
   for (const b of document.querySelectorAll(".folio-side-button[data-view]")) b.removeAttribute("active");
   const finish = () => {
     view.hidden = true;

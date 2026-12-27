@@ -160,7 +160,8 @@ var FolioZen = {
       let host = "";
       try {
         const uri = gBrowser.selectedBrowser.currentURI;
-        if (/^https?$/.test(uri.scheme) && !gURLBar.focused && !gURLBar.valueIsTyped && !urlbar.hasAttribute("searchmode")) {
+        const newTab = document.documentElement.getAttribute("folio-float") === "newtab";
+        if (!newTab && /^https?$/.test(uri.scheme) && !gURLBar.focused && !gURLBar.valueIsTyped && !urlbar.hasAttribute("searchmode")) {
           host = uri.host.replace(/^www\./, "");
         }
       } catch (e) {}
@@ -174,6 +175,8 @@ var FolioZen = {
       onLocationChange(wp) { if (wp?.isTopLevel) setTimeout(update, 0); },
     });
     new MutationObserver(update).observe(urlbar, { attributes: true, attributeFilter: ["searchmode", "focused"] });
+    // Opening the search provider menu blurs the input while the new-tab prompt is still active.
+    new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ["folio-float"] });
     update();
   },
 

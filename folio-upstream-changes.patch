@@ -1630,7 +1630,7 @@
  /* AI window: hide nav bar on firstrun only; the address bar is shown at all
     other times, including the Smart Window new tab and about:home. */
  :root[ai-window][aiwindow-first-run] {
-@@ -1791,3 +1778,2652 @@
+@@ -1791,3 +1778,2688 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1662,6 +1662,11 @@
 +  overflow: clip;
 +  outline: 1px solid rgb(var(--folio-ink, 255 255 255) / 0.06);
 +  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
++}
++
++/* Keep the page shadow below the toolbar when the card meets its bottom edge. */
++:root:not([folio-sidebar-toolbar], [folio-island]) #tabbrowser-tabbox {
++  clip-path: inset(-1px -40px -40px);
 +}
 +
 +/* Address bar: quieter, rounder. */
@@ -2657,6 +2662,24 @@
 +
 +/* ---- Folio: download progress ring on the sidebar's Downloads button (folio-sidebar.js watchDownloads) ---- */
 +#folio-side-downloads { position: relative; }
++/* Firefox adds toolbar padding around the icon. Center both icon variants
++   and the progress ring on the same button box in either toolbar position. */
++#nav-bar #folio-side-downloads {
++  box-sizing: border-box;
++  width: 34px;
++  height: 34px;
++  min-width: 34px;
++  padding: 0 !important;
++  align-items: center;
++  justify-content: center;
++}
++#nav-bar #folio-side-downloads > :is(.folio-pulso, .toolbarbutton-icon) {
++  box-sizing: border-box;
++  width: 18px;
++  height: 18px;
++  margin: 0 !important;
++  padding: 0 !important;
++}
 +#folio-side-downloads[folio-dl-active]::before {
 +  /* A fixed circle centered on the button (2026-12-16, Sammy: on Windows the button is not square, so "inset" drew an
 +     off-center oval around the icon). */
@@ -3398,6 +3421,11 @@
 +  -moz-backdrop-filter: blur(var(--folio-wp-blur, 28px)) saturate(1.2); backdrop-filter: blur(var(--folio-wp-blur, 28px)) saturate(1.2);
 +}
 +:root:not([folio-sidebar-toolbar]) #nav-bar { padding-block: 2px !important; min-height: 0 !important; }
++/* Leave room below the address field and center the toolbar controls above the page. */
++:root:not([folio-sidebar-toolbar], [folio-island], [folio-little]) #nav-bar {
++  padding-block: 7px !important;
++  align-items: center;
++}
 +:root:not([folio-sidebar-toolbar]) #nav-bar :is(toolbarbutton, #urlbar-container) { margin-block: 0 !important; }
 +:root:not([folio-sidebar-toolbar]) #urlbar { --urlbar-min-height: 30px; }
 +:root:not([folio-sidebar-toolbar]) #nav-bar toolbarbutton { --toolbarbutton-inner-padding: 6px; }
@@ -3444,6 +3472,7 @@
 +  /* NO transform (2026-12-15, hunter B): anchor positioning ignores transforms here, so translateX(-50%) left the results
 +     dropdown 380 px to the right. Plain arithmetic centers it and the dropdown follows. */
 +  position: absolute !important; left: calc(50% - max(280px, min(760px, 100% - 600px)) / 2); transform: none !important;
++  inset-block: 0;
 +  width: max(280px, min(760px, 100% - 600px)) !important; max-width: none !important; min-width: 0 !important; flex: none !important;
 +}
 +/* Firefox's own downloads button appears after the first download, next to Folio's: two identical icons in the bar
@@ -3458,6 +3487,13 @@
 +:root[folio-seethrough][folio-wallpaper] #folio-sidebar {
 +  background: transparent !important; background-image: none !important;
 +  -moz-backdrop-filter: none !important; backdrop-filter: none !important;
++}
++/* Windows paints the native caption and the client area with different backdrops.
++   Use one opaque theme tint across the full toolbar, including the space below the controls. */
++@media (-moz-platform: windows) {
++  :root[folio-seethrough]:not([folio-sidebar-toolbar], [folio-island], [folio-little]) #navigator-toolbox {
++    background-color: var(--folio-st-tint) !important;
++  }
 +}
 +/* The floating sidebar (peek) with a wallpaper: it shows the part of the wallpaper behind it (the right part when the
 +   sidebar is on the right), under the same tint as the docked one, instead of a flat dark color. Still fully opaque, so
@@ -3686,7 +3722,7 @@
 +
 +/* Downloads in the top row, right after the Sound button (2026-11-28). The pair sits on the left; the auto margin that
 +   pushed everything else right moves from the Sound button onto Downloads. Same size as the top-row buttons. */
-+:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads { width: 30px; height: 30px; min-width: 30px; border-radius: 8px; opacity: 0.78; }
++:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads { border-radius: 8px; opacity: 0.78; }
 +:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads:hover { opacity: 1; }
 +
 +/* A download flying into the Downloads button (FolioSidebar.flyToDownloads). */
