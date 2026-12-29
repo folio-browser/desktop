@@ -70,7 +70,7 @@
  /* AI window: hide nav bar on firstrun only; the address bar is shown at all
     other times, including the Smart Window new tab and about:home. */
  :root[ai-window][aiwindow-first-run] {
-@@ -1791,3 +1778,2652 @@
+@@ -1791,3 +1778,2670 @@
  #bookmarksToolbarFolderMenu {
    --menuitem-icon: url("chrome://browser/skin/places/bookmarksToolbar.svg");
  }
@@ -1097,6 +1097,24 @@
 +
 +/* ---- Folio: download progress ring on the sidebar's Downloads button (folio-sidebar.js watchDownloads) ---- */
 +#folio-side-downloads { position: relative; }
++/* Firefox adds toolbar padding around the icon. Center both icon variants
++   and the progress ring on the same button box in either toolbar position. */
++#nav-bar #folio-side-downloads {
++  box-sizing: border-box;
++  width: 34px;
++  height: 34px;
++  min-width: 34px;
++  padding: 0 !important;
++  align-items: center;
++  justify-content: center;
++}
++#nav-bar #folio-side-downloads > :is(.folio-pulso, .toolbarbutton-icon) {
++  box-sizing: border-box;
++  width: 18px;
++  height: 18px;
++  margin: 0 !important;
++  padding: 0 !important;
++}
 +#folio-side-downloads[folio-dl-active]::before {
 +  /* A fixed circle centered on the button (2026-12-16, Sammy: on Windows the button is not square, so "inset" drew an
 +     off-center oval around the icon). */
@@ -2126,7 +2144,7 @@
 +
 +/* Downloads in the top row, right after the Sound button (2026-11-28). The pair sits on the left; the auto margin that
 +   pushed everything else right moves from the Sound button onto Downloads. Same size as the top-row buttons. */
-+:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads { width: 30px; height: 30px; min-width: 30px; border-radius: 8px; opacity: 0.78; }
++:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads { border-radius: 8px; opacity: 0.78; }
 +:root[folio-sidebar-toolbar] #nav-bar #folio-side-downloads:hover { opacity: 1; }
 +
 +/* A download flying into the Downloads button (FolioSidebar.flyToDownloads). */
